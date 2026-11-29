@@ -2,6 +2,18 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.2.0](https://github.com/dotablaze-tech/apps/compare/clipbot-0.1.0...clipbot-0.2.0) (2026-11-29)
+
+### Features
+
+* **clipbot:** add owner-run script to authorize and seed Vault ([200a12d](https://github.com/dotablaze-tech/apps/commit/200a12d181c46ce48fbcdc1ac4c88900847de0f4))
+
+### Bug Fixes
+
+* **clipbot:** capture the OAuth redirect and keep secrets out of argv ([937e697](https://github.com/dotablaze-tech/apps/commit/937e69709bdc659e0b913c45615d7c9347049778))
+* **clipbot:** default the seeding script to the platform Vault ([34ed40c](https://github.com/dotablaze-tech/apps/commit/34ed40cd9c0883d903ede8556d384d1dd54243c2))
+* **clipbot:** finish the seed script after authorize and keep the clip key ([f4ca05f](https://github.com/dotablaze-tech/apps/commit/f4ca05ff1b7238277dfdf079145b755134b4414e))
+
 ## 0.1.0 (2026-11-25)
 
 ### Features
