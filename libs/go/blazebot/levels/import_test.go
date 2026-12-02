@@ -130,11 +130,16 @@ func (b *boards) Players(context.Context, string) ([]levels.Player, error) {
 
 func board(players ...levels.Player) *boards { return &boards{fetches: [][]levels.Player{players}} }
 
-func (s *fakeStore) Import(_ context.Context, guild string, players []levels.Player, _ time.Time) error {
+func (s *fakeStore) Import(_ context.Context, guild string, players []levels.Player, _ time.Time, allowDecrease bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
 		return s.err
+	}
+	for _, p := range players {
+		if r := s.rows[[2]string{guild, p.ID}]; r != nil && !allowDecrease && (p.XP < r.xp || p.Messages < r.messages) {
+			return levels.ErrWouldDecrease
+		}
 	}
 	s.imports++
 	for _, p := range players {
@@ -156,9 +161,14 @@ var (
 
 func runImport(t *testing.T, source levels.Leaderboard, s *fakeStore, dryRun bool) (string, error) {
 	t.Helper()
+	return importWith(t, source, s, levels.ImportRequest{DryRun: dryRun})
+}
+
+func importWith(t *testing.T, source levels.Leaderboard, s levels.ImportStore, req levels.ImportRequest) (string, error) {
+	t.Helper()
+	req.Source, req.Target = "42", guild
 	var out bytes.Buffer
-	err := levels.Import(context.Background(), source, s,
-		levels.ImportRequest{Source: "42", Target: guild, DryRun: dryRun}, time.Now(), &out)
+	err := levels.Import(context.Background(), source, s, req, time.Now(), &out)
 	return out.String(), err
 }
 
@@ -183,7 +193,7 @@ func TestDryRunReportsTheDiffAndWritesNothing(t *testing.T) {
 	}
 	wantLines(t, out,
 		"MEE6 42 -> guild 1: 3 players",
-		"added 1, changed 1, unchanged 1",
+		"added 1, changed 1, unchanged 1, decreases 0",
 		"changed 2 bob: xp 15 -> 200, messages 1 -> 10",
 		"dry run: nothing written")
 	if s.imports != 0 || len(s.rows) != 3 || s.get(guild, "2").xp != 15 {
@@ -193,7 +203,7 @@ func TestDryRunReportsTheDiffAndWritesNothing(t *testing.T) {
 
 func TestImportTakesMEE6ValuesAndVerifies(t *testing.T) {
 	s := newStore()
-	s.rows[[2]string{guild, "2"}] = &row{xp: 9999, messages: 1}
+	s.rows[[2]string{guild, "2"}] = &row{xp: 15, messages: 1}
 
 	out, err := runImport(t, board(alice, bob), s, false)
 
@@ -202,8 +212,8 @@ func TestImportTakesMEE6ValuesAndVerifies(t *testing.T) {
 	}
 	wantLines(t, out,
 		"MEE6 42 -> guild 1: 2 players",
-		"added 1, changed 1, unchanged 0",
-		"changed 2 bob: xp 9999 -> 200, messages 1 -> 10",
+		"added 1, changed 1, unchanged 0, decreases 0",
+		"changed 2 bob: xp 15 -> 200, messages 1 -> 10",
 		"imported 2 players",
 		"verification: 0 rows differ from MEE6")
 	if a, b := s.get(guild, "1"), s.get(guild, "2"); a.xp != 300 || a.messages != 20 || b.xp != 200 || b.messages != 10 {
@@ -216,9 +226,68 @@ func TestImportTakesMEE6ValuesAndVerifies(t *testing.T) {
 	}
 	wantLines(t, again,
 		"MEE6 42 -> guild 1: 2 players",
-		"added 0, changed 0, unchanged 2",
+		"added 0, changed 0, unchanged 2, decreases 0",
 		"imported 2 players",
 		"verification: 0 rows differ from MEE6")
+}
+
+// aheadOfMEE6 holds a member with more XP than MEE6 reports and one with more
+// messages only.
+func aheadOfMEE6() *fakeStore {
+	s := newStore()
+	s.rows[[2]string{guild, "1"}] = &row{xp: 320, messages: 20}
+	s.rows[[2]string{guild, "2"}] = &row{xp: 200, messages: 11}
+	return s
+}
+
+var decreaseRows = []string{
+	"added 1, changed 2, unchanged 0, decreases 2",
+	"changed 1 alice: xp 320 -> 300, messages 20 -> 20",
+	"changed 2 bob: xp 200 -> 200, messages 11 -> 10",
+	"decrease 1 alice: xp 320 -> 300, messages 20 -> 20",
+	"decrease 2 bob: xp 200 -> 200, messages 11 -> 10",
+}
+
+var dave = levels.Player{ID: "4", Username: "dave", XP: 15, Messages: 1}
+
+func TestImportRefusesToLowerAnyone(t *testing.T) {
+	for name, c := range map[string]struct {
+		dryRun bool
+		tail   []string
+	}{
+		"real run": {},
+		"dry run": {dryRun: true, tail: []string{
+			"a real run would refuse these decreases without --allow-decrease",
+			"dry run: nothing written",
+		}},
+	} {
+		s := aheadOfMEE6()
+
+		out, err := runImport(t, board(dave, alice, bob), s, c.dryRun)
+
+		if refused := errors.Is(err, levels.ErrWouldDecrease); refused == c.dryRun {
+			t.Errorf("%s: err %v", name, err)
+		}
+		wantLines(t, out, slices.Concat([]string{"MEE6 42 -> guild 1: 3 players"}, decreaseRows, c.tail)...)
+		if s.imports != 0 || len(s.rows) != 2 || s.get(guild, "1").xp != 320 || s.get(guild, "2").messages != 11 {
+			t.Errorf("%s: store written: %d %+v", name, s.imports, s.rows)
+		}
+	}
+}
+
+func TestImportLowersWhenAllowed(t *testing.T) {
+	s := aheadOfMEE6()
+
+	out, err := importWith(t, board(dave, alice, bob), s, levels.ImportRequest{AllowDecrease: true})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, out, slices.Concat([]string{"MEE6 42 -> guild 1: 3 players"}, decreaseRows,
+		[]string{"imported 3 players", "verification: 0 rows differ from MEE6"})...)
+	if a, b := s.get(guild, "1"), s.get(guild, "2"); a.xp != 300 || b.messages != 10 {
+		t.Fatalf("rows %+v %+v", a, b)
+	}
 }
 
 // Verification fetches again, so it also catches a member who gained XP while
@@ -226,7 +295,6 @@ func TestImportTakesMEE6ValuesAndVerifies(t *testing.T) {
 func TestImportReportsRowsThatDifferFromAFreshFetch(t *testing.T) {
 	moved := alice
 	moved.XP = 320
-	dave := levels.Player{ID: "4", Username: "dave", XP: 15, Messages: 1}
 	source := &boards{fetches: [][]levels.Player{{alice, bob}, {moved, bob, dave}}}
 
 	out, err := runImport(t, source, newStore(), false)

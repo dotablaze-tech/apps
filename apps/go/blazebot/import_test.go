@@ -21,7 +21,11 @@ func TestParseImportArgs(t *testing.T) {
 	if err != nil || got != (levels.ImportRequest{Source: "42", Target: "43", DryRun: true}) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err = parseImportArgs([]string{"-source-guild=42", "-target-guild=43"}); err != nil || got.DryRun {
+	got, err = parseImportArgs([]string{"--source-guild", "42", "--target-guild", "43", "--allow-decrease"})
+	if err != nil || !got.AllowDecrease || got.DryRun {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err = parseImportArgs([]string{"-source-guild=42", "-target-guild=43"}); err != nil || got.DryRun || got.AllowDecrease {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for _, args := range [][]string{

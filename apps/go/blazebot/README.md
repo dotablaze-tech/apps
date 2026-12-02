@@ -117,14 +117,23 @@ visible only to the caller outside `bot_channel_ids` and the level-up channel.
 ### Importing from MEE6
 
 ```bash
-blazebot import-mee6 --source-guild <MEE6 server id> --target-guild <server to write> [--dry-run]
+blazebot import-mee6 --source-guild <MEE6 server id> --target-guild <server to write> [--dry-run] [--allow-decrease]
 ```
 
 Copies MEE6's public leaderboard into the database; it reads the same environment as the bot and does not connect to
-Discord. MEE6's XP and message counts replace what is held for each listed member; others are left alone, and running it
-again is safe. `--dry-run` prints what would be added or changed and writes nothing. After a real run it fetches the
-leaderboard again and lists every row that differs, exiting non-zero if any does. Source and target differ when rehearsing
-in a test server. In the cluster: `kubectl exec -n <namespace> deploy/<deployment> -- /app/main import-mee6 ...`.
+Discord. MEE6's XP and message counts replace what is held for each listed member; others are left alone. Like a boot,
+it first creates any missing schema. Source and target differ when rehearsing in a test server. In the cluster:
+`kubectl exec -n <namespace> deploy/<deployment> -- /app/main import-mee6 ...`.
+
+- `--dry-run` prints what would be added, changed or lowered and writes no XP.
+- If anyone's XP or message count would go down, the run writes nothing and exits non-zero. `--allow-decrease`
+  overwrites them anyway; read the `decrease` rows of a dry run first, because what they lose cannot be recovered from
+  the bot. Shadow mode counting beside MEE6 can leave a few members ahead of it.
+- Import once, at cutover. Importing again after the bot has taken over from MEE6 is normally wrong: MEE6's numbers are
+  stale by then, and `--allow-decrease` would throw away XP earned since.
+- After a real run it fetches the leaderboard again and lists every row that differs, exiting non-zero if any does.
+- **Then restart the bot** (`kubectl rollout restart -n <namespace> deploy/<deployment>`). Tier roles for imported XP
+  are granted by the backfill that runs at start, not by the import.
 
 ## Running locally
 

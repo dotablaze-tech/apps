@@ -188,7 +188,7 @@ func runHealthcheck(ctx context.Context, port string) error {
 	return nil
 }
 
-const importUsage = "usage: blazebot import-mee6 --source-guild <id> --target-guild <id> [--dry-run]"
+const importUsage = "usage: blazebot import-mee6 --source-guild <id> --target-guild <id> [--dry-run] [--allow-decrease]"
 
 func parseImportArgs(args []string) (levels.ImportRequest, error) {
 	var req levels.ImportRequest
@@ -197,6 +197,7 @@ func parseImportArgs(args []string) (levels.ImportRequest, error) {
 	flags.StringVar(&req.Source, "source-guild", "", "")
 	flags.StringVar(&req.Target, "target-guild", "", "")
 	flags.BoolVar(&req.DryRun, "dry-run", false, "")
+	flags.BoolVar(&req.AllowDecrease, "allow-decrease", false, "")
 	if err := flags.Parse(args); err != nil {
 		return levels.ImportRequest{}, fmt.Errorf("%w\n%s", err, importUsage)
 	}

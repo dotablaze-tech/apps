@@ -151,7 +151,7 @@ func (s *SQLStore) Rank(ctx context.Context, guildID, userID string) (Member, in
 
 // Import implements ImportStore. It leaves last_award_at alone, so importing
 // never grants an early award.
-func (s *SQLStore) Import(ctx context.Context, guildID string, players []Player, at time.Time) error {
+func (s *SQLStore) Import(ctx context.Context, guildID string, players []Player, at time.Time, allowDecrease bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("import: %w", err)
@@ -169,15 +169,37 @@ func (s *SQLStore) Import(ctx context.Context, guildID string, players []Player,
 		if err != nil {
 			return fmt.Errorf("import snapshot of %s: %w", p.ID, err)
 		}
-		_, err = tx.ExecContext(ctx, `
+		// The guard is part of the upsert because the bot may award XP between
+		// the caller's comparison and this write.
+		res, err := tx.ExecContext(ctx, `
 			INSERT INTO member_xp AS m (guild_id, user_id, xp, message_count, updated_at)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (guild_id, user_id) DO UPDATE
 			SET xp = excluded.xp, message_count = excluded.message_count, updated_at = excluded.updated_at
-			WHERE (m.xp, m.message_count) IS DISTINCT FROM (excluded.xp, excluded.message_count)`,
-			guildID, p.ID, p.XP, p.Messages, at)
+			WHERE (m.xp, m.message_count) IS DISTINCT FROM (excluded.xp, excluded.message_count)
+			  AND ($6 OR (excluded.xp >= m.xp AND excluded.message_count >= m.message_count))`,
+			guildID, p.ID, p.XP, p.Messages, at, allowDecrease)
 		if err != nil {
 			return fmt.Errorf("import xp of %s: %w", p.ID, err)
+		}
+		written, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("import xp of %s: %w", p.ID, err)
+		}
+		if written > 0 || allowDecrease {
+			continue
+		}
+		// Either unchanged or refused. The upsert locks the row even when it
+		// skips it, so this reads what the guard judged.
+		var lower bool
+		err = tx.QueryRowContext(ctx,
+			`SELECT xp > $3 OR message_count > $4 FROM member_xp WHERE guild_id = $1 AND user_id = $2`,
+			guildID, p.ID, p.XP, p.Messages).Scan(&lower)
+		if err != nil {
+			return fmt.Errorf("import xp of %s: %w", p.ID, err)
+		}
+		if lower {
+			return fmt.Errorf("import xp of %s, nothing written: %w", p.ID, ErrWouldDecrease)
 		}
 	}
 	if err := tx.Commit(); err != nil {
