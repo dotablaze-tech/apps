@@ -2,7 +2,7 @@
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
 is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`,
-welcome messages with auto-roles, XP levels, Twitch go-live alerts and the Live role.
+welcome messages with auto-roles, XP levels, Twitch go-live alerts, the Live role and the audit log.
 
 ## Configuration
 
@@ -187,6 +187,37 @@ and the failure is logged once.
 ```
 
 The bot needs Manage Roles, and its own role must sit above this one.
+
+### `audit`: the server log
+
+Posts one embed per event to a log channel: joins, leaves and kicks, role and nickname changes, bans, message edits and
+deletes (single and bulk), and role creation, changes and deletion.
+
+```json
+"audit": {
+  "channel_id": "222222222222222222",
+  "ignored_channel_ids": ["444444444444444444"],
+  "retention_days": 7
+}
+```
+
+| Key                   | Meaning                                                                          |
+| --------------------- | -------------------------------------------------------------------------------- |
+| `channel_id`          | Required. The log channel                                                        |
+| `ignored_channel_ids` | Optional. Messages there (and in their threads) are neither cached nor logged    |
+| `retention_days`      | Optional, default 7. How long message copies are kept to show edits and deletes  |
+
+The bot needs View Audit Log in the server, and View Channel, Send Messages and Embed Links in the log channel.
+
+- Messages are copied to `message_cache` as they arrive, bot messages included, so that an edit or delete can show what
+  was said. The log channel and blazebot's own messages are never copied or logged.
+- "by <someone>" comes from the audit log. A post waits up to 5 seconds for the matching entry and goes out without it
+  otherwise, which is normal for self-deletes and self-assigned roles.
+- Discord counts a moderator's further deletes of the same author's messages on the first audit entry without
+  announcing it again, so only the first of such a run names the moderator.
+- Deleting a message that was never cached (older than the retention, or sent while the bot was down) logs only the
+  channel and message ID.
+- At most 100 posts wait per guild; more are dropped with a warning.
 
 ## Running locally
 
