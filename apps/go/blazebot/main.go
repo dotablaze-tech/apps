@@ -214,7 +214,7 @@ func parseImportArgs(args []string) (levels.ImportRequest, error) {
 }
 
 // runImport needs the database only; it never connects to Discord.
-func runImport(ctx context.Context, args []string, out io.Writer) error {
+func runImport(ctx context.Context, args []string, source levels.Leaderboard, out io.Writer) error {
 	req, err := parseImportArgs(args)
 	if err != nil {
 		return err
@@ -228,19 +228,17 @@ func runImport(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	// A dry run writes nothing, the schema included.
-	if !req.DryRun {
-		if err := store.Migrate(ctx, db); err != nil {
-			return err
-		}
+	// Dry runs too: they read member_xp, which may not exist yet.
+	if err := store.Migrate(ctx, db); err != nil {
+		return err
 	}
-	return levels.Import(ctx, levels.NewMEE6(), levels.NewSQLStore(db), req, time.Now(), out)
+	return levels.Import(ctx, source, levels.NewSQLStore(db), req, time.Now(), out)
 }
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "import-mee6" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-		err := runImport(ctx, os.Args[2:], os.Stdout)
+		err := runImport(ctx, os.Args[2:], levels.NewMEE6(), os.Stdout)
 		stop()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "import-mee6:", err)
