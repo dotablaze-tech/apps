@@ -2,7 +2,7 @@
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
 is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`,
-welcome messages with auto-roles, XP levels, and Twitch go-live alerts.
+welcome messages with auto-roles, XP levels, Twitch go-live alerts and the Live role.
 
 ## Configuration
 
@@ -163,6 +163,19 @@ after a rename, update `login`.
 
 The bot needs View Channel, Send Messages and Embed Links there, and permission to mention the ping role (a mentionable
 role, or Mention Everyone).
+
+### `live`: Live role
+
+Members have the role while their Discord presence shows them streaming. Bots are skipped.
+
+**The role is entirely bot-managed**: while a member streams they have it, otherwise the bot removes it, including from
+someone given it by hand and on startup. Use a role that means nothing else.
+
+```json
+"live": { "role_id": "555555555555555555" }
+```
+
+The bot needs Manage Roles, and its own role must sit above this one.
 
 ## Running locally
 
