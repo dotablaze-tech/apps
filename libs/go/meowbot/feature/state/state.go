@@ -2,6 +2,8 @@ package state
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"libs/go/meowbot/feature/db"
 	"sync"
 )
@@ -22,17 +24,20 @@ var (
 	store = make(map[string]*GuildState)
 )
 
-func GetOrCreate(ctx context.Context, guildID string) *GuildState {
+func GetOrCreate(ctx context.Context, guildID string) (*GuildState, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	if gs, ok := store[guildID]; ok {
-		return gs
+		return gs, nil
 	}
 
 	dbStreak, err := getGuildStreak(ctx, guildID)
-	if err != nil {
-		dbStreak = &db.GuildStreak{} // fallback
+	if errors.Is(err, sql.ErrNoRows) {
+		dbStreak = &db.GuildStreak{}
+	} else if err != nil {
+		// Caching a zero state here would later overwrite the stored high score.
+		return nil, err
 	}
 
 	gs := &GuildState{
@@ -42,7 +47,7 @@ func GetOrCreate(ctx context.Context, guildID string) *GuildState {
 		HighScoreUserID: deref(dbStreak.HighScoreUserID),
 	}
 	store[guildID] = gs
-	return gs
+	return gs, nil
 }
 
 func Reset(guildID string) {
