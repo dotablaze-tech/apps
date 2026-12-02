@@ -1,0 +1,33 @@
+{
+  "name": "go-blazebot",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "libs/go/blazebot",
+  "tags": ["type:library", "language:go", "scope:blazebot", "library:feature"],
+  "targets": {
+    "version": {
+      "executor": "@jscutlery/semver:version",
+      "options": {
+        "trackDeps": true,
+        "push": true,
+        "preset": "conventionalcommits"
+      }
+    },
+    "test": {
+      "executor": "@nx-go/nx-go:test",
+      "cache": true,
+      "inputs": ["golang"]
+    },
+    "lint": {
+      "executor": "@nx-go/nx-go:lint",
+      "cache": true,
+      "inputs": ["golang"]
+    },
+    "tidy": {
+      "executor": "@nx-go/nx-go:tidy",
+      "cache": true,
+      "inputs": ["golang"],
+      "outputs": ["{projectRoot}/go.mod", "{projectRoot}/go.sum"]
+    }
+  }
+}

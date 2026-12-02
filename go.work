@@ -5,6 +5,7 @@ toolchain go1.26.9
 use (
 	./apps/go/clipbot
 	./apps/go/meowbot
+	./libs/go/blazebot
 	./libs/go/meowbot/feature/api
 	./libs/go/meowbot/feature/db
 	./libs/go/meowbot/feature/handler
