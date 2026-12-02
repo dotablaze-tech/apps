@@ -53,6 +53,7 @@ docker run --rm -d --name blazebot-pg -e POSTGRES_PASSWORD=local -p 127.0.0.1:54
 
 export DATABASE_URL='postgres://postgres:local@127.0.0.1:5432/postgres?sslmode=disable'
 export MODE=local WHITELISTED_GUILDS=<test guild id> GUILD_CONFIG_FILE=./guilds.json
+echo '{"guilds":{}}' > guilds.json # an explicitly named config file must exist
 read -rsp 'Bot token: ' DISCORD_BOT_TOKEN && export DISCORD_BOT_TOKEN
 
 go run ./apps/go/blazebot
