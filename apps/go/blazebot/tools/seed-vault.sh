@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Writes blazebot's Discord and Twitch secrets to Vault and prints the bot
+# invite URL. Run it in your own terminal, never through an agent: it handles
+# secrets, and nothing here prints them.
+#
+# Usage: ./seed-vault.sh
+#   SKIP_TWITCH=1       leave Twitch as it is (empty on a first run)
+#   TEST_GUILD_ID=<id>  lock the invite URL to that server
+#   VAULT_PATH, VAULT_ADDR override where the secrets are written
+# Needs: curl, jq and a Vault token (it runs `vault login` if needed).
+set +x # tracing would echo the secrets
+set -euo pipefail
+
+DEFAULT_TWITCH_CLIENT_ID="siulydbm51lbhnrwpznaaxjqyyybpu"
+# Manage Roles, View Audit Log, View Channel, Send Messages, Embed Links, Read Message History.
+INVITE_PERMISSIONS=268520576
+VAULT_PATH="${VAULT_PATH:-kv/dotablaze-tech-blazebot}"
+export VAULT_ADDR="${VAULT_ADDR:-https://vault.jdwlabs.com}"
+
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+vault token lookup >/dev/null 2>&1 || vault login -no-print || die "vault login failed"
+
+# `vault kv put` replaces the whole secret, so any read failure other than
+# "nothing there yet" must stop here rather than wipe what is stored.
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+if secret=$(vault kv get -format=json "$VAULT_PATH" 2>"$errors"); then
+  existing=$(jq -c '.data.data // {}' <<<"$secret")
+elif grep -q "No value found" "$errors"; then
+  existing='{}'
+else
+  cat "$errors" >&2
+  die "could not read ${VAULT_PATH}; nothing written"
+fi
+stored() { jq -r --arg k "$1" '.[$k] // empty' <<<"$existing"; }
+
+read -rp "Discord application ID: " app_id
+[[ "$app_id" =~ ^[0-9]+$ ]] || die "the application ID is a number (Developer Portal > General Information)"
+read -rsp "Discord bot token (blank keeps the stored one): " bot_token
+echo
+[ -n "$bot_token" ] || bot_token=$(stored discord_bot_token)
+[ -n "$bot_token" ] || die "no bot token given and none stored"
+
+# Secrets travel by builtin and stdin, never argv, so the process list cannot show them.
+reply=$(printf 'Authorization: Bot %s\n' "$bot_token" |
+  curl -sS -H @- -A 'DiscordBot (seed-vault, 1.0)' -w '\n%{http_code}' https://discord.com/api/v10/users/@me) ||
+  die "could not reach Discord; nothing written"
+status=${reply##*$'\n'}
+[ "$status" = 200 ] || die "Discord rejected the bot token (HTTP ${status}); nothing written"
+body=${reply%$'\n'*}
+bot_id=$(jq -r '.id // empty' <<<"$body")
+echo "Token is for bot $(jq -r '.username // "?"' <<<"$body") (id ${bot_id})."
+[ "$bot_id" = "$app_id" ] || die "that token belongs to application ${bot_id}, not ${app_id}; nothing written"
+
+twitch_id=$(stored twitch_client_id)
+twitch_secret=$(stored twitch_client_secret)
+if [ "${SKIP_TWITCH:-}" = 1 ]; then
+  echo "Skipping Twitch."
+else
+  default_id=${twitch_id:-$DEFAULT_TWITCH_CLIENT_ID}
+  read -rp "Twitch client ID [${default_id}]: " entered_id
+  twitch_id=${entered_id:-$default_id}
+  read -rsp "Twitch client secret (blank keeps the stored one): " entered_secret
+  echo
+  twitch_secret=${entered_secret:-$twitch_secret}
+  [ -n "$twitch_secret" ] || die "no Twitch secret given and none stored (SKIP_TWITCH=1 skips Twitch); nothing written"
+
+  # The response holds an access token, so only the status is kept.
+  status=$(TS="$twitch_secret" jq -rn --arg ci "$twitch_id" \
+    '"client_id=\($ci|@uri)&client_secret=\(env.TS|@uri)&grant_type=client_credentials"' |
+    curl -sS -o /dev/null -w '%{http_code}' -X POST https://id.twitch.tv/oauth2/token --data-binary @-) ||
+    die "could not reach Twitch; nothing written"
+  [ "$status" = 200 ] || die "Twitch rejected the client ID and secret (HTTP ${status}); nothing written"
+  echo "Twitch credentials are valid."
+fi
+
+# All three properties are always written, empty if unused: External Secrets
+# fails the whole Secret when one it asks for is missing.
+printf '%s\n' "$existing" |
+  BT="$bot_token" TI="$twitch_id" TS="$twitch_secret" \
+    jq '. + {discord_bot_token: env.BT, twitch_client_id: env.TI, twitch_client_secret: env.TS}' |
+  vault kv put "$VAULT_PATH" - >/dev/null
+echo "Wrote discord_bot_token, twitch_client_id, twitch_client_secret to ${VAULT_PATH}."
+
+invite="https://discord.com/oauth2/authorize?client_id=${app_id}&permissions=${INVITE_PERMISSIONS}&scope=bot%20applications.commands"
+if [ -n "${TEST_GUILD_ID:-}" ]; then
+  invite+="&guild_id=${TEST_GUILD_ID}&disable_guild_select=true"
+fi
+cat <<MSG
+
+Enable Server Members, Presence and Message Content intents (Developer Portal >
+Bot), or the gateway refuses the connection. Then invite the bot:
+${invite}
+MSG
