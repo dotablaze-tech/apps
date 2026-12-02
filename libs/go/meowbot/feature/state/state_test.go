@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"libs/go/meowbot/feature/db"
 	"testing"
@@ -31,7 +32,8 @@ func TestGetOrCreate_CachesState(t *testing.T) {
 	expected := &GuildState{MeowCount: 42, LastUserID: "u", HighScore: 7, HighScoreUserID: "u2"}
 	store["g1"] = expected
 
-	gs := GetOrCreate(context.Background(), "g1")
+	gs, err := GetOrCreate(context.Background(), "g1")
+	assert.NoError(t, err)
 	assert.Same(t, expected, gs)
 }
 
@@ -51,7 +53,8 @@ func TestGetOrCreate_LoadsFromDB(t *testing.T) {
 		}, nil
 	}
 
-	gs := GetOrCreate(context.Background(), "g2")
+	gs, err := GetOrCreate(context.Background(), "g2")
+	assert.NoError(t, err)
 	assert.NotNil(t, gs)
 	assert.Equal(t, 5, gs.MeowCount)
 	assert.Equal(t, "u3", gs.LastUserID)
@@ -59,18 +62,30 @@ func TestGetOrCreate_LoadsFromDB(t *testing.T) {
 	assert.Equal(t, "u4", gs.HighScoreUserID)
 }
 
-func TestGetOrCreate_DBErrorFallsBack(t *testing.T) {
+func TestGetOrCreate_DBErrorIsNotCached(t *testing.T) {
 	store = make(map[string]*GuildState)
 
 	getGuildStreak = func(_ context.Context, guildID string) (*db.GuildStreak, error) {
 		return nil, errors.New("boom")
 	}
 
-	gs := GetOrCreate(context.Background(), "g3")
-	assert.NotNil(t, gs)
-	// fallback -> zero values
-	assert.Equal(t, 0, gs.MeowCount)
-	assert.Equal(t, "", gs.LastUserID)
+	gs, err := GetOrCreate(context.Background(), "g3")
+	assert.Error(t, err)
+	assert.Nil(t, gs)
+	assert.NotContains(t, store, "g3")
+}
+
+func TestGetOrCreate_NoRowIsFreshState(t *testing.T) {
+	store = make(map[string]*GuildState)
+
+	getGuildStreak = func(_ context.Context, guildID string) (*db.GuildStreak, error) {
+		return nil, sql.ErrNoRows
+	}
+
+	gs, err := GetOrCreate(context.Background(), "g5")
+	assert.NoError(t, err)
+	assert.Equal(t, &GuildState{}, gs)
+	assert.Same(t, gs, store["g5"])
 }
 
 func TestReset(t *testing.T) {

@@ -71,9 +71,13 @@ func processMeowMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 	content := strings.ToLower(strings.TrimSpace(m.Content))
 	guildID := m.GuildID
 	user := m.Author
-	gs := state.GetOrCreate(ctx, guildID)
-
 	util.Cfg.Logger.Info("📬 Message received", "guildID", guildID, "channelID", m.ChannelID, "userID", user.ID, "username", user.Username, "content", m.Content)
+
+	gs, err := state.GetOrCreate(ctx, guildID)
+	if err != nil {
+		util.Cfg.Logger.Error("❌ Failed to load guild streak", "guildID", guildID, "error", err)
+		return
+	}
 
 	if meowRegex.MatchString(content) {
 		handleMeow(ctx, s, m, gs)

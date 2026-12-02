@@ -43,13 +43,16 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 		}
 
 		guildID := i.GuildID
-		gs := state.GetOrCreate(ctx, guildID)
 
 		switch i.ApplicationCommandData().Name {
 		case "count":
-			handleCount(s, i, gs)
+			if gs, ok := loadStreak(ctx, s, i, "count"); ok {
+				handleCount(s, i, gs)
+			}
 		case "highscore":
-			handleHighscore(s, i, gs)
+			if gs, ok := loadStreak(ctx, s, i, "highscore"); ok {
+				handleHighscore(s, i, gs)
+			}
 		case "stats":
 			handleStats(ctx, s, i)
 		case "setup":
@@ -61,6 +64,19 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 			util.Cfg.Logger.Warn("⚠️ Unknown command", "guildID", guildID, "command", i.ApplicationCommandData().Name)
 		}
 	}
+}
+
+// loadStreak answers the interaction itself when the streak can't be read, so
+// the user never sees made-up zeroes.
+func loadStreak(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, commandName string) (*state.GuildState, bool) {
+	gs, err := state.GetOrCreate(ctx, i.GuildID)
+	if err != nil {
+		util.Cfg.Logger.Error("❌ Failed to load guild streak", "guildID", i.GuildID, "error", err)
+		embed := formatSimpleEmbed("❌ Failed to Fetch Streak", "Couldn't fetch this server's streak. Try again later.", 0xED4245)
+		sendResponseEmbed(s, i, embed, i.GuildID, commandName)
+		return nil, false
+	}
+	return gs, true
 }
 
 func handleCount(s *discordgo.Session, i *discordgo.InteractionCreate, gs *state.GuildState) {
