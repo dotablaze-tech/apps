@@ -233,9 +233,19 @@ func (m *module) backfill(ctx context.Context, cfg settings, guildID string) {
 		if len(earned(cfg.Tiers, level)) == 0 {
 			continue
 		}
-		if held, ok := m.roles(ctx, guildID, member.UserID); ok {
-			m.applyTiers(ctx, cfg, guildID, member.UserID, level, held)
+		held, ok := m.roles(ctx, guildID, member.UserID)
+		if !ok {
+			continue
 		}
+		// The list ages while the pass runs; a level from it could restore a
+		// tier that a level-up has since replaced.
+		xp, err := m.opts.Store.XP(ctx, guildID, member.UserID)
+		if err != nil {
+			m.d.Log.Error("backfill tier roles", "guild", guildID, "user", member.UserID, "error", err)
+			continue
+		}
+		level, _, _ = progress(xp)
+		m.applyTiers(ctx, cfg, guildID, member.UserID, level, held)
 	}
 }
 

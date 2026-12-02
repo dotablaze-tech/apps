@@ -25,6 +25,8 @@ type Store interface {
 	Award(ctx context.Context, guildID, userID string, xp int64, now time.Time, cooldown time.Duration) (total int64, awarded bool, err error)
 	// Members returns everyone in the guild, highest XP first.
 	Members(ctx context.Context, guildID string) ([]Member, error)
+	// XP returns a member's total, zero when they have no XP record.
+	XP(ctx context.Context, guildID, userID string) (int64, error)
 	// Page returns members in that order from offset, with the total number.
 	Page(ctx context.Context, guildID string, offset, limit int) (members []Member, total int, err error)
 	// Rank returns a member and their 1-based place in that order; found is
@@ -88,6 +90,17 @@ func (s *SQLStore) Members(ctx context.Context, guildID string) ([]Member, error
 		return nil, fmt.Errorf("list members: %w", err)
 	}
 	return out, nil
+}
+
+// XP implements Store.
+func (s *SQLStore) XP(ctx context.Context, guildID, userID string) (int64, error) {
+	var xp int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT xp FROM member_xp WHERE guild_id = $1 AND user_id = $2`, guildID, userID).Scan(&xp)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read xp: %w", err)
+	}
+	return xp, nil
 }
 
 // Page implements Store.

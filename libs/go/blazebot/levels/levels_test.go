@@ -417,3 +417,28 @@ func TestBackfillDoesNotHoldUpTheGuildEvent(t *testing.T) {
 		t.Fatal("the guild event waited for the backfill")
 	}
 }
+
+// levellingStore lets the member level up just after the backfill has listed
+// everyone.
+type levellingStore struct{ *fakeStore }
+
+func (s levellingStore) Members(ctx context.Context, guild string) ([]levels.Member, error) {
+	members, err := s.fakeStore.Members(ctx, guild)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.set(guild, user, level10)
+	return members, err
+}
+
+func TestBackfillDoesNotUndoAConcurrentLevelUp(t *testing.T) {
+	store := levellingStore{newStore()}
+	store.set(guild, user, level5)
+	module := levels.NewWith(levels.Options{Store: store})
+	gw := bottest.NewGatewayWith(t, bottest.Options{GuildsJSON: guildsJSON(tiers)}, module)
+
+	// The level-up has already swapped the lower tier role for the higher one.
+	gw.Send(available(member(user, "ember")))
+	settle(t, module)
+
+	wantRoles(t, gw.Discord)
+}
