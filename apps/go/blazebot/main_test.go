@@ -9,9 +9,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
+
+	"libs/go/blazebot/bot"
 	"libs/go/blazebot/config"
 )
 
@@ -110,5 +114,36 @@ func TestRunServesProbesWhileDatabaseHangs(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not return after cancel")
+	}
+}
+
+// onGuildCreate is a module that only watches GuildCreate.
+type onGuildCreate func()
+
+func (onGuildCreate) Name() string { return "watcher" }
+
+func (fn onGuildCreate) Init(r *bot.Router, _ bot.Deps) error {
+	bot.On(r, func(context.Context, *discordgo.GuildCreate) { fn() })
+	return nil
+}
+
+// A module reconciling on GuildCreate may take a long time.
+func TestMembersAreRequestedBeforeModulesSeeTheGuild(t *testing.T) {
+	var order []string
+	router := bot.NewRouter(config.App{}, quiet())
+	err := register(router, bot.Deps{Log: quiet()},
+		func(guildID string) error {
+			order = append(order, "request "+guildID)
+			return nil
+		},
+		onGuildCreate(func() { order = append(order, "module") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	router.Dispatch(t.Context(), &discordgo.GuildCreate{Guild: &discordgo.Guild{ID: "1"}})
+
+	if want := []string{"request 1", "module"}; !slices.Equal(order, want) {
+		t.Fatalf("order %q, want %q", order, want)
 	}
 }
