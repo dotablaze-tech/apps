@@ -171,6 +171,10 @@ Members have the role while their Discord presence shows them streaming. Bots ar
 **The role is entirely bot-managed**: while a member streams they have it, otherwise the bot removes it, including from
 someone given it by hand and on startup. Use a role that means nothing else.
 
+Every five minutes the bot re-checks all members, so a change Discord failed to make is retried. After a refusal that
+retrying will not fix (HTTP 400, 403 or 404, such as a role above the bot's) that member is left alone for ten minutes
+and the failure is logged once.
+
 ```json
 "live": { "role_id": "555555555555555555" }
 ```

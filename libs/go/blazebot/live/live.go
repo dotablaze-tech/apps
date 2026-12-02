@@ -5,32 +5,57 @@ package live
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"libs/go/blazebot/bot"
 )
 
+const (
+	reconcileInterval = 5 * time.Minute
+	// refusedCooldown spares Discord a retry on every presence update when it
+	// refuses a change for good, such as for a role above the bot's own.
+	refusedCooldown = 10 * time.Minute
+)
+
 type memberKey struct{ guildID, userID string }
 
+// tracked is what is known of a member beyond the state cache.
+type tracked struct {
+	// busy marks a role change in flight. There is one at a time per member,
+	// and it checks again when done, so everyone else can leave it to that.
+	busy bool
+	// changed is a role change Discord has not echoed back yet, during which
+	// the cached member is out of date.
+	changed *bool
+	// described counts Discord's own descriptions of the member, so that a
+	// call can tell one arrived while it was out.
+	described int
+	refused   bool
+	retryAt   time.Time
+}
+
 type module struct {
-	d bot.Deps
-	// roles maps each configured guild to its Live role.
+	d        bot.Deps
+	interval time.Duration
+	// roles maps each configured, allowed guild to its Live role.
 	roles map[string]string
 
-	// mu serialises role changes: events arrive on separate goroutines, and
-	// each one acts on the state as it is when its turn comes.
-	mu sync.Mutex
-	// changed records role changes Discord has not echoed back yet, during
-	// which the cached member is out of date.
-	changed map[memberKey]bool
+	// mu guards members. It is never held across a REST call, which may sit
+	// out a rate limit and would stall every other member behind it.
+	mu      sync.Mutex
+	members map[memberKey]*tracked
 }
 
 // New returns the Live role module. It reads the "live" guild config section.
 func New() bot.Module {
-	return &module{roles: map[string]string{}, changed: map[memberKey]bool{}}
+	return &module{interval: reconcileInterval, roles: map[string]string{}, members: map[memberKey]*tracked{}}
 }
 
 func (*module) Name() string { return "live" }
@@ -38,6 +63,9 @@ func (*module) Name() string { return "live" }
 func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	m.d = d
 	for _, guildID := range d.Guilds.IDs() {
+		if !d.Cfg.GuildAllowed(guildID) {
+			continue
+		}
 		var cfg struct {
 			RoleID string `json:"role_id"`
 		}
@@ -55,7 +83,7 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 			m.sync(ctx, e.GuildID, e.User.ID)
 		}
 	})
-	bot.On(r, m.reconcile)
+	bot.On(r, m.guildCreate)
 	// The full member list follows GuildCreate in chunks, and only it holds
 	// the offline members of a large guild.
 	bot.On(r, func(ctx context.Context, e *discordgo.GuildMembersChunk) {
@@ -67,16 +95,50 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	})
 	bot.On(r, func(ctx context.Context, e *discordgo.GuildMemberAdd) { m.refresh(ctx, e.Member) })
 	bot.On(r, func(ctx context.Context, e *discordgo.GuildMemberUpdate) { m.refresh(ctx, e.Member) })
-	bot.On(r, func(_ context.Context, e *discordgo.GuildMemberRemove) { m.forget(e.Member) })
+	bot.On(r, func(_ context.Context, e *discordgo.GuildMemberRemove) { m.left(e.Member) })
 	return nil
 }
 
-// reconcile corrects roles that went stale while the bot was not listening.
-func (m *module) reconcile(ctx context.Context, e *discordgo.GuildCreate) {
-	if _, ok := m.roles[e.ID]; !ok {
+// Run reconciles on every interval, so that a change Discord failed to make
+// does not wait for the member's next event.
+func (m *module) Run(ctx context.Context) error {
+	if len(m.roles) == 0 {
+		return nil
+	}
+	ticker := time.NewTicker(m.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+		for _, guildID := range slices.Sorted(maps.Keys(m.roles)) {
+			m.reconcile(ctx, guildID)
+		}
+	}
+}
+
+// guildCreate corrects roles that went stale while the bot was not listening.
+func (m *module) guildCreate(ctx context.Context, e *discordgo.GuildCreate) {
+	m.mu.Lock()
+	for key, t := range m.members {
+		if key.guildID == e.ID {
+			t.changed = nil
+			t.described++
+		}
+	}
+	m.mu.Unlock()
+
+	m.reconcile(ctx, e.ID)
+}
+
+// reconcile syncs every cached member of the guild.
+func (m *module) reconcile(ctx context.Context, guildID string) {
+	if _, ok := m.roles[guildID]; !ok {
 		return
 	}
-	guild, err := m.d.State.Guild(e.ID)
+	guild, err := m.d.State.Guild(guildID)
 	if err != nil {
 		return
 	}
@@ -87,16 +149,8 @@ func (m *module) reconcile(ctx context.Context, e *discordgo.GuildCreate) {
 	}
 	m.d.State.RUnlock()
 
-	m.mu.Lock()
-	for key := range m.changed {
-		if key.guildID == e.ID {
-			delete(m.changed, key)
-		}
-	}
-	m.mu.Unlock()
-
 	for _, userID := range userIDs {
-		m.sync(ctx, e.ID, userID)
+		m.sync(ctx, guildID, userID)
 	}
 }
 
@@ -106,51 +160,122 @@ func (m *module) refresh(ctx context.Context, member *discordgo.Member) {
 	if member == nil || member.User == nil {
 		return
 	}
-	m.forget(member)
-	m.sync(ctx, member.GuildID, member.User.ID)
+	key := memberKey{member.GuildID, member.User.ID}
+	m.mu.Lock()
+	if t := m.members[key]; t != nil {
+		t.changed = nil
+		t.described++
+	}
+	m.mu.Unlock()
+	m.sync(ctx, key.guildID, key.userID)
 }
 
-func (m *module) forget(member *discordgo.Member) {
+// left drops what was known of a member, so that rejoining starts afresh.
+func (m *module) left(member *discordgo.Member) {
 	if member == nil || member.User == nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.changed, memberKey{member.GuildID, member.User.ID})
+	if t := m.members[memberKey{member.GuildID, member.User.ID}]; t != nil {
+		*t = tracked{busy: t.busy, described: t.described + 1}
+	}
 }
 
 // sync makes the member's Live role match their current presence.
 func (m *module) sync(ctx context.Context, guildID, userID string) {
 	roleID, ok := m.roles[guildID]
-	if !ok || ctx.Err() != nil {
+	if !ok {
 		return
 	}
+	key := memberKey{guildID, userID}
+	for ctx.Err() == nil {
+		t, add, described, ok := m.claim(key, roleID)
+		if !ok {
+			return
+		}
+		change := m.d.Discord.GuildMemberRoleRemove
+		if add {
+			change = m.d.Discord.GuildMemberRoleAdd
+		}
+		err := change(guildID, userID, roleID, discordgo.WithContext(ctx))
+		if !m.settle(key, t, add, described, err) {
+			return
+		}
+	}
+}
+
+// claim reports the change the member needs, if any, and marks it in flight.
+func (m *module) claim(key memberKey, roleID string) (t *tracked, add bool, described int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	isBot, roles, ok := m.member(guildID, userID)
-	if !ok || isBot {
-		return
+	t = m.members[key]
+	if t != nil && (t.busy || m.d.Now().Before(t.retryAt)) {
+		return nil, false, 0, false
 	}
-	streaming := m.streaming(guildID, userID)
-	key := memberKey{guildID, userID}
-	has, pending := m.changed[key]
-	if !pending {
-		has = slices.Contains(roles, roleID)
+	isBot, roles, known := m.member(key.guildID, key.userID)
+	if !known || isBot {
+		return nil, false, 0, false
 	}
-	if has == streaming {
-		return
+	add = m.streaming(key.guildID, key.userID)
+	has := slices.Contains(roles, roleID)
+	if t != nil && t.changed != nil {
+		has = *t.changed
 	}
+	if has == add {
+		return nil, false, 0, false
+	}
+	if t == nil {
+		t = &tracked{}
+		m.members[key] = t
+	}
+	t.busy = true
+	return t, add, t.described, true
+}
 
-	change := m.d.Discord.GuildMemberRoleRemove
-	if streaming {
-		change = m.d.Discord.GuildMemberRoleAdd
+// settle records how a change went and reports whether to check the member
+// again, since their presence may have moved on during the call.
+func (m *module) settle(key memberKey, t *tracked, add bool, described int, err error) (again bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	t.busy = false
+	// A description that arrived during the call is newer than its outcome.
+	current := t.described == described
+	if err == nil {
+		t.refused = false
+		if current {
+			t.changed = &add
+		}
+		return true
 	}
-	if err := change(guildID, userID, roleID, discordgo.WithContext(ctx)); err != nil {
-		m.d.Log.Error("change Live role", "guild", guildID, "user", userID, "add", streaming, "error", err)
-		return
+	log := m.d.Log.With("guild", key.guildID, "user", key.userID, "add", add, "error", err)
+	if !refused(err) {
+		log.Error("change Live role")
+		return false
 	}
-	m.changed[key] = streaming
+	if current {
+		if !t.refused {
+			log.Error("Discord refused the Live role change; retrying only occasionally", "cooldown", refusedCooldown)
+		}
+		t.refused = true
+		t.retryAt = m.d.Now().Add(refusedCooldown)
+	}
+	return false
+}
+
+// refused reports an answer that repeating the request will not change.
+func refused(err error) bool {
+	var rest *discordgo.RESTError
+	if !errors.As(err, &rest) || rest.Response == nil {
+		return false
+	}
+	switch rest.Response.StatusCode {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound:
+		return true
+	}
+	return false
 }
 
 // member returns the member's bot flag and roles from the state cache. ok is
