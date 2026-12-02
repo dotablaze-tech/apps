@@ -3,7 +3,8 @@
 # invite URL. Run it in your own terminal, never through an agent: it handles
 # secrets, and nothing here prints them.
 #
-# Usage: ./seed-vault.sh
+# Usage: TWITCH_CLIENT_ID=<id> ./seed-vault.sh
+#   TWITCH_CLIENT_ID    preset for the client ID prompt; else the stored one
 #   SKIP_TWITCH=1       leave Twitch as it is (empty on a first run)
 #   TEST_GUILD_ID=<id>  lock the invite URL to that server
 #   VAULT_PATH, VAULT_ADDR override where the secrets are written
@@ -11,7 +12,6 @@
 set +x # tracing would echo the secrets
 set -euo pipefail
 
-DEFAULT_TWITCH_CLIENT_ID="siulydbm51lbhnrwpznaaxjqyyybpu"
 # Manage Roles, View Audit Log, View Channel, Send Messages, Embed Links, Read Message History.
 INVITE_PERMISSIONS=268520576
 VAULT_PATH="${VAULT_PATH:-kv/dotablaze-tech-blazebot}"
@@ -61,9 +61,10 @@ twitch_secret=$(stored twitch_client_secret)
 if [ "${SKIP_TWITCH:-}" = 1 ]; then
   echo "Skipping Twitch."
 else
-  default_id=${twitch_id:-$DEFAULT_TWITCH_CLIENT_ID}
-  read -rp "Twitch client ID [${default_id}]: " entered_id
+  default_id=${TWITCH_CLIENT_ID:-$twitch_id}
+  read -rp "Twitch client ID${default_id:+ [${default_id}]}: " entered_id
   twitch_id=${entered_id:-$default_id}
+  [ -n "$twitch_id" ] || die "no Twitch client ID given and none stored (SKIP_TWITCH=1 skips Twitch); nothing written"
   read -rsp "Twitch client secret (blank keeps the stored one): " entered_secret
   echo
   twitch_secret=${entered_secret:-$twitch_secret}
