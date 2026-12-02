@@ -45,6 +45,9 @@ type module struct {
 	audits *correlator
 	roles  roleCache
 	own    recentIDs
+
+	messages *keyLock
+	deleted  tombstones
 }
 
 // New returns the audit log module.
@@ -52,6 +55,7 @@ func New() bot.Module { return newModule() }
 
 func newModule() *module {
 	return &module{
+		messages: newKeyLock(),
 		after: func(d time.Duration, fn func()) func() {
 			t := time.AfterFunc(d, fn)
 			return func() { t.Stop() }

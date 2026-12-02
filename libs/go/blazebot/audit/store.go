@@ -32,7 +32,8 @@ type Message struct {
 
 // Store keeps recent messages.
 type Store interface {
-	// Save inserts the message or replaces what is cached for its ID.
+	// Save inserts the message or replaces what is cached for its ID, unless
+	// the cached copy has a newer edit. An unedited message is the oldest.
 	Save(ctx context.Context, m Message) error
 	// Get reports ok=false when the message is not cached.
 	Get(ctx context.Context, id string) (m Message, ok bool, err error)
@@ -58,7 +59,8 @@ func (s sqlStore) Save(ctx context.Context, m Message) error {
 			(message_id, guild_id, channel_id, author_id, content, attachments, created_at, edited_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (message_id) DO UPDATE
-		SET content = EXCLUDED.content, attachments = EXCLUDED.attachments, edited_at = EXCLUDED.edited_at`,
+		SET content = EXCLUDED.content, attachments = EXCLUDED.attachments, edited_at = EXCLUDED.edited_at
+		WHERE message_cache.edited_at IS NULL OR EXCLUDED.edited_at >= message_cache.edited_at`,
 		m.ID, m.GuildID, m.ChannelID, m.AuthorID, m.Content, string(raw), m.CreatedAt, m.EditedAt)
 	return err
 }

@@ -108,6 +108,10 @@ func (m *module) messageCreate(ctx context.Context, e *discordgo.MessageCreate) 
 		m.own.add(e.ID)
 		return
 	}
+	defer m.messages.lock(e.ID)()
+	if m.deleted.has(e.ID, m.d.Now()) {
+		return
+	}
 	m.save(ctx, cached(e.Message))
 }
 
@@ -142,12 +146,23 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 		return
 	}
 	next := cached(e.Message)
+	defer m.messages.lock(e.ID)()
+	// A delete handled first has already dropped, or will drop, the copy.
+	save := func() {
+		if !m.deleted.has(e.ID, m.d.Now()) {
+			m.save(ctx, next)
+		}
+	}
 	before := notCached
 	if old, ok := m.lookup(ctx, e.ID); ok {
+		// A newer edit was handled first.
+		if old.EditedAt != nil && e.EditedTimestamp.Before(*old.EditedAt) {
+			return
+		}
 		next.CreatedAt = old.CreatedAt
 		if old.Content == next.Content {
 			if !slices.Equal(old.Attachments, next.Attachments) {
-				m.save(ctx, next)
+				save()
 			}
 			return
 		}
@@ -155,7 +170,7 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 	} else if m.d.Now().Sub(*e.EditedTimestamp) > freshEdit {
 		return
 	}
-	m.save(ctx, next)
+	save()
 
 	u := m.userOf(e.Author)
 	embed := m.messageEmbed("Message Edited", u, e.ID, colorOrange, fmt.Sprintf(
@@ -166,12 +181,19 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 	m.send(e.GuildID, embed)
 }
 
+// entomb marks a message deleted and returns what was cached of it.
+func (m *module) entomb(ctx context.Context, id string) (Message, bool) {
+	defer m.messages.lock(id)()
+	m.deleted.add(id, m.d.Now())
+	return m.lookup(ctx, id)
+}
+
 func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) {
 	if !m.watched(e.GuildID, e.ChannelID) || m.own.has(e.ID) {
 		return
 	}
 	guildID, channelID, id := e.GuildID, e.ChannelID, e.ID
-	old, ok := m.lookup(ctx, id)
+	old, ok := m.entomb(ctx, id)
 	if !ok {
 		// Without an author there is no audit entry to look for.
 		m.send(guildID, m.messageEmbed("Message Deleted", discordgo.User{}, id, colorRed, fmt.Sprintf(
@@ -207,6 +229,11 @@ func (m *module) messageDeleteBulk(ctx context.Context, e *discordgo.MessageDele
 		return
 	}
 	guildID, ids := e.GuildID, slices.Clone(e.Messages)
+	for _, id := range ids {
+		unlock := m.messages.lock(id)
+		m.deleted.add(id, m.d.Now())
+		unlock()
+	}
 	embed := m.serverEmbed(guildID, "Bulk Message Delete", e.ChannelID, colorRed, "")
 	count := fmt.Sprintf("**%d messages deleted in %s**", len(ids), channelMention(e.ChannelID))
 	m.audits.await(auditKey{guildID, discordgo.AuditLogActionMessageBulkDelete, e.ChannelID}, &waiter{

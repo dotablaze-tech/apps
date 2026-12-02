@@ -76,6 +76,19 @@ func TestSQLStoreAgainstPostgres(t *testing.T) {
 		t.Fatalf("after edit %+v", got)
 	}
 
+	// A create or an older edit handled late must not undo a newer one.
+	older := created.Add(time.Second)
+	for _, at := range []*time.Time{nil, &older} {
+		stale := want
+		stale.Content, stale.EditedAt = "stale", at
+		if err := s.Save(ctx, stale); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := get(first); !reflect.DeepEqual(got, want) {
+			t.Fatalf("after a stale save %+v", got)
+		}
+	}
+
 	if err := s.Save(ctx, Message{ID: second, GuildID: run, ChannelID: "c", AuthorID: "a", CreatedAt: created.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
