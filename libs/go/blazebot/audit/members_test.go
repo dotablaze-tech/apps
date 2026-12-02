@@ -200,3 +200,23 @@ func TestBanAndUnban(t *testing.T) {
 	h.timers.expire()
 	h.check(h.post(), "Member Unbanned", "<@"+userID+"> noura was unbanned", colorGreen, userID)
 }
+
+// An entry for taking a role away says nothing about the same role being given.
+func TestExecutorIsMatchedByAddOrRemove(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(memberUpdate("", modRole, liveRole))
+	h.gw.Send(entry(discordgo.AuditLogActionMemberRoleUpdate, modID, userID,
+		roleChange(discordgo.AuditLogChangeKeyRoleRemove, liveRole, "Live")))
+	h.none()
+	h.timers.expire()
+	h.check(h.post(), "noura", "<@"+userID+"> was given the Live role", colorGreen, userID)
+}
+
+func TestExecutorIsNamedOnlyOnTheLinesItsEntryCovers(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(memberUpdate("", liveRole))
+	h.gw.Send(entry(discordgo.AuditLogActionMemberRoleUpdate, modID, userID,
+		roleChange(discordgo.AuditLogChangeKeyRoleAdd, liveRole, "Live")))
+	h.check(h.post(), "noura", "<@"+userID+"> was given the Live role by <@"+modID+">\n<@"+userID+
+		"> was removed from the Mod role", colorOrange, userID)
+}

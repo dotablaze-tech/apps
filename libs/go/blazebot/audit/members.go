@@ -117,7 +117,10 @@ func missing(a, b []string) []string {
 	return slices.DeleteFunc(slices.Clone(a), func(id string) bool { return slices.Contains(b, id) })
 }
 
-type roleRef struct{ id, name string }
+type roleRef struct {
+	id, name string
+	added    bool
+}
 
 // entryRoles lists the roles a MEMBER_ROLE_UPDATE entry added or removed.
 func entryRoles(entry *discordgo.AuditLogEntry) []roleRef {
@@ -135,28 +138,39 @@ func entryRoles(entry *discordgo.AuditLogEntry) []roleRef {
 			id, _ := role["id"].(string)
 			name, _ := role["name"].(string)
 			if id != "" {
-				out = append(out, roleRef{id: id, name: name})
+				out = append(out, roleRef{id: id, name: name, added: *c.Key == discordgo.AuditLogChangeKeyRoleAdd})
 			}
 		}
 	}
 	return out
 }
 
+// covers reports whether the entry records this role being added, or removed.
+func covers(entry *discordgo.AuditLogEntry, roleID string, added bool) bool {
+	return slices.ContainsFunc(entryRoles(entry), func(r roleRef) bool { return r.id == roleID && r.added == added })
+}
+
 func (m *module) awaitRoles(guildID string, u discordgo.User, added, removed []string) {
-	changed := slices.Concat(added, removed)
 	m.audits.await(auditKey{guildID, discordgo.AuditLogActionMemberRoleUpdate, u.ID}, &waiter{
 		accepts: func(entry *discordgo.AuditLogEntry) bool {
-			return slices.ContainsFunc(entryRoles(entry), func(r roleRef) bool { return slices.Contains(changed, r.id) })
+			return slices.ContainsFunc(added, func(id string) bool { return covers(entry, id, true) }) ||
+				slices.ContainsFunc(removed, func(id string) bool { return covers(entry, id, false) })
 		},
 		done: func(entry *discordgo.AuditLogEntry) {
 			var lines []string
+			line := func(verb, id string, isAdd bool) {
+				executor := ""
+				if covers(entry, id, isAdd) {
+					executor = by(entry)
+				}
+				lines = append(lines, fmt.Sprintf("%s %s the %s role%s",
+					mention(u.ID), verb, m.roleName(guildID, id, entry), executor))
+			}
 			for _, id := range added {
-				lines = append(lines, fmt.Sprintf("%s was given the %s role%s",
-					mention(u.ID), m.roleName(guildID, id, entry), by(entry)))
+				line("was given", id, true)
 			}
 			for _, id := range removed {
-				lines = append(lines, fmt.Sprintf("%s was removed from the %s role%s",
-					mention(u.ID), m.roleName(guildID, id, entry), by(entry)))
+				line("was removed from", id, false)
 			}
 			color := colorOrange
 			switch {
