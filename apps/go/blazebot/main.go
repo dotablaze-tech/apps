@@ -102,18 +102,13 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 		Log:     log,
 		Now:     time.Now,
 	}
-	if err := bot.InitModules(router, deps, features...); err != nil {
+	requestMembers := func(guildID string) error {
+		return sess.RequestGuildMembers(guildID, "", 0, "", false)
+	}
+	if err := register(router, deps, requestMembers, features...); err != nil {
 		return err
 	}
 	bot.On(router, health.OnReady)
-	// discordgo's State only knows members it has seen, so GuildMemberUpdate
-	// would carry no BeforeUpdate for offline members in large guilds. Asking
-	// for the full member list once per guild fills the cache.
-	bot.On(router, func(_ context.Context, g *discordgo.GuildCreate) {
-		if err := sess.RequestGuildMembers(g.ID, "", 0, "", false); err != nil {
-			log.Warn("request guild members", "guild", g.ID, "error", err)
-		}
-	})
 	sess.AddHandler(router.Handler(ctx))
 
 	if err := sess.Open(); err != nil {
@@ -149,6 +144,21 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 	cancel()
 	wait()
 	return failure
+}
+
+// register adds the core's member request and then every module's handlers.
+func register(r *bot.Router, d bot.Deps, requestMembers func(guildID string) error, modules ...bot.Module) error {
+	// discordgo's State only knows members it has seen, so GuildMemberUpdate
+	// would carry no BeforeUpdate for offline members in large guilds. Asking
+	// for the full member list once per guild fills the cache. It is registered
+	// ahead of the modules because one event's handlers run in order, and a
+	// module's slow reconcile would otherwise delay the request.
+	bot.On(r, func(_ context.Context, g *discordgo.GuildCreate) {
+		if err := requestMembers(g.ID); err != nil {
+			d.Log.Warn("request guild members", "guild", g.ID, "error", err)
+		}
+	})
+	return bot.InitModules(r, d, modules...)
 }
 
 func applicationID(state *discordgo.State) (string, error) {
