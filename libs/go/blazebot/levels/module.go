@@ -89,6 +89,7 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	m.d = d
 	bot.On(r, m.onMessage)
 	bot.On(r, m.onGuildCreate)
+	m.commands(r)
 	return nil
 }
 
