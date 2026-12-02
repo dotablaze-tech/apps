@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"net"
 	"net/url"
 	"os"
 	"reflect"
@@ -51,16 +52,23 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 	}
 }
 
-// Feature branches merge in any order, so a lower number can arrive after a
-// higher one was already applied.
+// A lower number can arrive after a higher one was already applied.
 func TestPendingSkipsAppliedAndRunsLateLowerNumbers(t *testing.T) {
-	all := []migration{{version: "0001_core"}, {version: "0002_audit"}, {version: "0003_levels"}}
-	got := pending(all, map[string]bool{"0001_core": true, "0003_levels": true})
-	if !reflect.DeepEqual(names(got), []string{"0002_audit"}) {
-		t.Fatalf("got %v", names(got))
+	all := []migration{{version: "0001_core", checksum: "a"}, {version: "0002_audit", checksum: "b"}, {version: "0003_levels", checksum: "c"}}
+	got, err := pending(all, map[string]string{"0001_core": "a", "0003_levels": "c"})
+	if err != nil || !reflect.DeepEqual(names(got), []string{"0002_audit"}) {
+		t.Fatalf("got %v, %v", names(got), err)
 	}
-	if left := pending(all, map[string]bool{"0001_core": true, "0002_audit": true, "0003_levels": true}); len(left) != 0 {
-		t.Fatalf("second run must be a no-op, got %v", names(left))
+	left, err := pending(all, map[string]string{"0001_core": "a", "0002_audit": "b", "0003_levels": "c"})
+	if err != nil || len(left) != 0 {
+		t.Fatalf("second run must be a no-op, got %v, %v", names(left), err)
+	}
+}
+
+func TestPendingRejectsEditedMigration(t *testing.T) {
+	all := []migration{{version: "0001_core", checksum: "new"}}
+	if _, err := pending(all, map[string]string{"0001_core": "old"}); err == nil {
+		t.Fatal("expected an error for an edited migration")
 	}
 }
 
@@ -114,6 +122,11 @@ func TestMigrateAgainstPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("BLAZEBOT_TEST_DATABASE_URL not set")
 	}
+	// The test drops schema blazebot, so it only runs against a local
+	// throwaway server, never a port-forward to a shared database.
+	if u, err := url.Parse(dsn); err != nil || !isLoopback(u.Hostname()) || os.Getenv("BLAZEBOT_TEST_DATABASE_THROWAWAY") != "1" {
+		t.Skip("needs a loopback BLAZEBOT_TEST_DATABASE_URL and BLAZEBOT_TEST_DATABASE_THROWAWAY=1")
+	}
 	ctx := context.Background()
 	db, err := Open(ctx, config.App{DatabaseURL: dsn})
 	if err != nil {
@@ -150,16 +163,16 @@ func TestMigrateAgainstPostgres(t *testing.T) {
 		t.Fatalf("applied %d, want %d", applied, len(all))
 	}
 	// Unqualified names resolve in schema blazebot.
-	if _, err := db.ExecContext(ctx, "INSERT INTO guilds (id) VALUES ('1')"); err != nil {
+	if _, err := db.ExecContext(ctx, "INSERT INTO welcomes (guild_id, user_id) VALUES ('1', '2')"); err != nil {
 		t.Fatal(err)
 	}
 	var schema string
 	if err := db.QueryRowContext(ctx,
-		"SELECT table_schema FROM information_schema.tables WHERE table_name = 'guilds'").Scan(&schema); err != nil {
+		"SELECT table_schema FROM information_schema.tables WHERE table_name = 'welcomes'").Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
 	if schema != "blazebot" {
-		t.Fatalf("guilds created in %q", schema)
+		t.Fatalf("welcomes created in %q", schema)
 	}
 
 	// A failing file rolls back whole and is not recorded.
@@ -174,4 +187,12 @@ func TestMigrateAgainstPostgres(t *testing.T) {
 	if half {
 		t.Fatal("failed migration left a table behind")
 	}
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

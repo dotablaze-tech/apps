@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"path"
@@ -21,8 +23,9 @@ var migrationName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
 const migrationLock int64 = 0x626c617a65 // "blaze"
 
 type migration struct {
-	version string // filename without .sql
-	sql     string
+	version  string // filename without .sql
+	sql      string
+	checksum string // hex sha256 of sql
 }
 
 // Migrate applies every embedded migration that schema_migrations does not yet
@@ -61,19 +64,27 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read migration %q: %w", name, err)
 		}
-		out = append(out, migration{version: strings.TrimSuffix(name, ".sql"), sql: string(body)})
+		sum := sha256.Sum256(body)
+		out = append(out, migration{version: strings.TrimSuffix(name, ".sql"), sql: string(body), checksum: hex.EncodeToString(sum[:])})
 	}
 	return out, nil
 }
 
-func pending(all []migration, applied map[string]bool) []migration {
+// pending returns the migrations not yet applied. A shipped file whose
+// content changed is an error: re-running it is unsafe and ignoring it would
+// leave environments with different schemas.
+func pending(all []migration, applied map[string]string) ([]migration, error) {
 	var out []migration
 	for _, m := range all {
-		if !applied[m.version] {
+		sum, done := applied[m.version]
+		switch {
+		case !done:
 			out = append(out, m)
+		case sum != m.checksum:
+			return nil, fmt.Errorf("migration %s was edited after it was applied (checksum %s, file %s); add a new migration instead", m.version, sum, m.checksum)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func apply(ctx context.Context, db *sql.DB, all []migration) (err error) {
@@ -99,7 +110,11 @@ func apply(ctx context.Context, db *sql.DB, all []migration) (err error) {
 	if err != nil {
 		return err
 	}
-	for _, m := range pending(all, applied) {
+	todo, err := pending(all, applied)
+	if err != nil {
+		return err
+	}
+	for _, m := range todo {
 		if err := applyOne(ctx, conn, m); err != nil {
 			return fmt.Errorf("migration %s: %w", m.version, err)
 		}
@@ -107,8 +122,8 @@ func apply(ctx context.Context, db *sql.DB, all []migration) (err error) {
 	return nil
 }
 
-func appliedVersions(ctx context.Context, conn *sql.Conn) (map[string]bool, error) {
-	applied := map[string]bool{}
+func appliedVersions(ctx context.Context, conn *sql.Conn) (map[string]string, error) {
+	applied := map[string]string{}
 	var tracked bool
 	err := conn.QueryRowContext(ctx, "SELECT to_regclass('blazebot.schema_migrations') IS NOT NULL").Scan(&tracked)
 	if err != nil {
@@ -117,17 +132,17 @@ func appliedVersions(ctx context.Context, conn *sql.Conn) (map[string]bool, erro
 	if !tracked {
 		return applied, nil
 	}
-	rows, err := conn.QueryContext(ctx, "SELECT version FROM blazebot.schema_migrations")
+	rows, err := conn.QueryContext(ctx, "SELECT version, checksum FROM blazebot.schema_migrations")
 	if err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
+		var v, sum string
+		if err := rows.Scan(&v, &sum); err != nil {
 			return nil, fmt.Errorf("read schema_migrations: %w", err)
 		}
-		applied[v] = true
+		applied[v] = sum
 	}
 	return applied, rows.Err()
 }
@@ -142,7 +157,7 @@ func applyOne(ctx context.Context, conn *sql.Conn, m migration) error {
 	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO blazebot.schema_migrations (version) VALUES ($1)", m.version); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO blazebot.schema_migrations (version, checksum) VALUES ($1, $2)", m.version, m.checksum); err != nil {
 		return err
 	}
 	return tx.Commit()
