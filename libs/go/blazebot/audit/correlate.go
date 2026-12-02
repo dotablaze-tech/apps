@@ -33,20 +33,50 @@ type heldEntry struct {
 type correlator struct {
 	now   func() time.Time
 	after func(time.Duration, func()) func()
+	// panicked is told of a panic in a waiter, which may be running on a timer
+	// goroutine where nothing else would recover it.
+	panicked func(value any)
 
 	mu      sync.Mutex
 	waiting map[auditKey][]*waiter
 	held    map[auditKey][]heldEntry
+	closed  bool
+	running sync.WaitGroup
 }
 
-func newCorrelator(now func() time.Time, after func(time.Duration, func()) func()) *correlator {
-	return &correlator{now: now, after: after, waiting: map[auditKey][]*waiter{}, held: map[auditKey][]heldEntry{}}
+func newCorrelator(now func() time.Time, after func(time.Duration, func()) func(), panicked func(any)) *correlator {
+	return &correlator{
+		now: now, after: after, panicked: panicked,
+		waiting: map[auditKey][]*waiter{}, held: map[auditKey][]heldEntry{},
+	}
+}
+
+// track counts a callback about to run so that close waits for it, and returns
+// the function to call when it has finished. Callers hold mu.
+func (c *correlator) track() (finished func()) {
+	// Adding after close would race its Wait. Nothing new can run on a timer
+	// by then, only synchronously in an event handler.
+	if c.closed {
+		return func() {}
+	}
+	c.running.Add(1)
+	return c.running.Done
+}
+
+func (c *correlator) settle(w *waiter, entry *discordgo.AuditLogEntry, finished func()) {
+	defer finished()
+	defer func() {
+		if v := recover(); v != nil {
+			c.panicked(v)
+		}
+	}()
+	w.done(entry)
 }
 
 func anyEntry(*discordgo.AuditLogEntry) bool { return true }
 
 // await calls done exactly once: with the matching entry, or with nil when
-// none arrives within the window.
+// none arrives within the window or the correlator is closed.
 func (c *correlator) await(key auditKey, w *waiter) {
 	if w.accepts == nil {
 		w.accepts = anyEntry
@@ -56,18 +86,33 @@ func (c *correlator) await(key auditKey, w *waiter) {
 	for i, h := range c.held[key] {
 		if w.accepts(h.entry) {
 			c.held[key] = slices.Delete(c.held[key], i, i+1)
+			finished := c.track()
 			c.mu.Unlock()
-			w.done(h.entry)
+			c.settle(w, h.entry, finished)
 			return
 		}
 	}
+	if c.closed {
+		c.mu.Unlock()
+		c.settle(w, nil, func() {})
+		return
+	}
 	defer c.mu.Unlock()
 	c.waiting[key] = append(c.waiting[key], w)
-	w.stop = c.after(window, func() {
-		if c.remove(key, w) {
-			w.done(nil)
-		}
-	})
+	w.stop = c.after(window, func() { c.timeout(key, w) })
+}
+
+func (c *correlator) timeout(key auditKey, w *waiter) {
+	c.mu.Lock()
+	i := slices.Index(c.waiting[key], w)
+	if i < 0 {
+		c.mu.Unlock()
+		return
+	}
+	c.deleteWaiter(key, i)
+	finished := c.track()
+	c.mu.Unlock()
+	c.settle(w, nil, finished)
 }
 
 // observe hands entry to the event waiting for it, or keeps it for one that
@@ -84,14 +129,17 @@ func (c *correlator) observe(guildID string, entry *discordgo.AuditLogEntry) {
 	}
 	w := c.waiting[key][match]
 	c.deleteWaiter(key, match)
+	finished := c.track()
 	c.mu.Unlock()
 	w.stop()
-	w.done(entry)
+	c.settle(w, entry, finished)
 }
 
-// flush settles every waiting event without an executor.
-func (c *correlator) flush() {
+// close settles every waiting event without an executor, makes later ones
+// settle at once, and returns when no callback is still running.
+func (c *correlator) close() {
 	c.mu.Lock()
+	c.closed = true
 	var all []*waiter
 	for _, ws := range c.waiting {
 		all = append(all, ws...)
@@ -100,19 +148,9 @@ func (c *correlator) flush() {
 	c.mu.Unlock()
 	for _, w := range all {
 		w.stop()
-		w.done(nil)
+		c.settle(w, nil, func() {})
 	}
-}
-
-func (c *correlator) remove(key auditKey, w *waiter) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	i := slices.Index(c.waiting[key], w)
-	if i < 0 {
-		return false
-	}
-	c.deleteWaiter(key, i)
-	return true
+	c.running.Wait()
 }
 
 // deleteWaiter removes the i-th waiter of key. Callers hold mu.

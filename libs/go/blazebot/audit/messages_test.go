@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -325,5 +326,19 @@ func TestRefreshedAttachmentURLsAreNotLogged(t *testing.T) {
 	h.none()
 	if got := h.store.rows["10"].Attachments[0].URL; got != "https://cdn/a.png?ex=2" {
 		t.Fatalf("url %q", got)
+	}
+}
+
+func TestFailedPostKeepsTheCachedMessage(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Discord.Errs = map[string]error{"ChannelMessageSendComplex": errors.New("missing permissions")}
+	h.send("10", "a")
+	h.send("11", "b")
+	h.remove("10", chat)
+	h.gw.Send(&discordgo.MessageDeleteBulk{GuildID: guildID, ChannelID: chat, Messages: []string{"11"}})
+	h.timers.expire()
+	h.posts()
+	if got := h.store.ids(); !slices.Equal(got, []string{"10", "11"}) {
+		t.Fatalf("ids %q", got)
 	}
 }

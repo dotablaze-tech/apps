@@ -68,7 +68,10 @@ type fakeStore struct {
 	rows map[string]Message
 }
 
-func (s *fakeStore) Save(_ context.Context, m Message) error {
+func (s *fakeStore) Save(ctx context.Context, m Message) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if old, ok := s.rows[m.ID]; ok && old.EditedAt != nil && (m.EditedAt == nil || m.EditedAt.Before(*old.EditedAt)) {
@@ -78,14 +81,20 @@ func (s *fakeStore) Save(_ context.Context, m Message) error {
 	return nil
 }
 
-func (s *fakeStore) Get(_ context.Context, id string) (Message, bool, error) {
+func (s *fakeStore) Get(ctx context.Context, id string) (Message, bool, error) {
+	if ctx.Err() != nil {
+		return Message{}, false, ctx.Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, ok := s.rows[id]
 	return m, ok, nil
 }
 
-func (s *fakeStore) Delete(_ context.Context, ids ...string) error {
+func (s *fakeStore) Delete(ctx context.Context, ids ...string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, id := range ids {
