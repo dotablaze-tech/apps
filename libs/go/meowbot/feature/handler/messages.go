@@ -54,6 +54,12 @@ func incrementMeow(ctx context.Context, guildID string, userID string, isMeow bo
 	}
 }
 
+func resetStreak(ctx context.Context, guildID string) {
+	if err := state.Reset(ctx, guildID); err != nil {
+		util.Cfg.Logger.Error("❌ Failed to persist streak reset", "guildID", guildID, "error", err)
+	}
+}
+
 func isInAllowedChannel(ctx context.Context, m *discordgo.MessageCreate) bool {
 	allowedChannelID, err := db.GetChannelForGuild(ctx, db.DB, m.GuildID)
 	if err != nil {
@@ -98,7 +104,7 @@ func handleMeow(ctx context.Context, s *discordgo.Session, m *discordgo.MessageC
 			return
 		}
 		util.Cfg.Logger.Warn("🔂 Repeat meow", "guildID", guildID, "userID", user.ID)
-		state.Reset(guildID)
+		resetStreak(ctx, guildID)
 		return
 	}
 
@@ -144,7 +150,7 @@ func handleNonMeow(ctx context.Context, s *discordgo.Session, m *discordgo.Messa
 		return
 	}
 	incrementMeow(ctx, guildID, user.ID, false, m.Timestamp)
-	state.Reset(guildID)
+	resetStreak(ctx, guildID)
 
 	util.Cfg.Logger.Info("🔄 Reset triggered", "guildID", guildID, "userID", user.ID)
 }
