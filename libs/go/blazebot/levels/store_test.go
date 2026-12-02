@@ -108,3 +108,37 @@ func TestSQLConcurrentMessagesAwardOnce(t *testing.T) {
 		t.Fatalf("awards %d, members %+v", awards.Load(), got)
 	}
 }
+
+func TestSQLRankAndPages(t *testing.T) {
+	s, g, other := postgres(t)
+	ctx := context.Background()
+	now := time.Now()
+	for user, xp := range map[string]int64{"b": 50, "a": 50, "c": 90, "d": 10} {
+		if _, _, err := s.Award(ctx, g, user, xp, now, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.Award(ctx, other, "z", 1000, now, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ties break by user ID so that ranks and pages agree.
+	got, position, found, err := s.Rank(ctx, g, "b")
+	if err != nil || !found || position != 3 || got != (levels.Member{UserID: "b", XP: 50, Messages: 1}) {
+		t.Fatalf("rank %+v %d %v %v", got, position, found, err)
+	}
+	if _, _, found, err := s.Rank(ctx, g, "z"); err != nil || found {
+		t.Fatalf("another guild's member: %v %v", found, err)
+	}
+	page, total, err := s.Page(ctx, g, 1, 2)
+	if err != nil || total != 4 {
+		t.Fatalf("total %d %v", total, err)
+	}
+	var ids []string
+	for _, m := range page {
+		ids = append(ids, m.UserID)
+	}
+	if !slices.Equal(ids, []string{"a", "b"}) {
+		t.Fatalf("page %v", ids)
+	}
+}

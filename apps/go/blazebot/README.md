@@ -111,6 +111,9 @@ Tier roles are applied on level-up and, for everyone with XP, whenever the guild
 above a member's level is never removed, and roles not listed in `tiers` are never touched. The bot needs Manage Roles
 and its own role above the tier roles.
 
+`/rank [user]` shows level, progress, total XP and place; `/leaderboard [page]` lists ten members a page. Replies are
+visible only to the caller outside `bot_channel_ids` and the level-up channel.
+
 ## Running locally
 
 ```bash

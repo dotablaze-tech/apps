@@ -10,7 +10,9 @@ import (
 
 // Member is one member's XP in a guild.
 type Member struct {
-	UserID   string
+	UserID string
+	// Username is the name the member had when imported, filled by Page.
+	Username string
 	XP       int64
 	Messages int64
 }
@@ -23,6 +25,11 @@ type Store interface {
 	Award(ctx context.Context, guildID, userID string, xp int64, now time.Time, cooldown time.Duration) (total int64, awarded bool, err error)
 	// Members returns everyone in the guild, highest XP first.
 	Members(ctx context.Context, guildID string) ([]Member, error)
+	// Page returns members in that order from offset, with the total number.
+	Page(ctx context.Context, guildID string, offset, limit int) (members []Member, total int, err error)
+	// Rank returns a member and their 1-based place in that order; found is
+	// false when they have no XP record.
+	Rank(ctx context.Context, guildID, userID string) (m Member, position int, found bool, err error)
 }
 
 // SQLStore is the Store backed by the blazebot schema.
@@ -81,4 +88,50 @@ func (s *SQLStore) Members(ctx context.Context, guildID string) ([]Member, error
 		return nil, fmt.Errorf("list members: %w", err)
 	}
 	return out, nil
+}
+
+// Page implements Store.
+func (s *SQLStore) Page(ctx context.Context, guildID string, offset, limit int) ([]Member, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM member_xp WHERE guild_id = $1`, guildID).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count members: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.user_id, COALESCE(i.username, ''), m.xp, m.message_count
+		FROM member_xp m LEFT JOIN mee6_import i USING (guild_id, user_id)
+		WHERE m.guild_id = $1 ORDER BY m.xp DESC, m.user_id LIMIT $2 OFFSET $3`, guildID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("page members: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Member
+	for rows.Next() {
+		var m Member
+		if err := rows.Scan(&m.UserID, &m.Username, &m.XP, &m.Messages); err != nil {
+			return nil, 0, fmt.Errorf("page members: %w", err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("page members: %w", err)
+	}
+	return out, total, nil
+}
+
+// Rank implements Store.
+func (s *SQLStore) Rank(ctx context.Context, guildID, userID string) (Member, int, bool, error) {
+	m := Member{UserID: userID}
+	var position int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT m.xp, m.message_count, 1 + (
+			SELECT count(*) FROM member_xp o
+			WHERE o.guild_id = m.guild_id AND (o.xp > m.xp OR (o.xp = m.xp AND o.user_id < m.user_id)))
+		FROM member_xp m WHERE m.guild_id = $1 AND m.user_id = $2`, guildID, userID).Scan(&m.XP, &m.Messages, &position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Member{}, 0, false, nil
+	}
+	if err != nil {
+		return Member{}, 0, false, fmt.Errorf("rank member: %w", err)
+	}
+	return m, position, true, nil
 }

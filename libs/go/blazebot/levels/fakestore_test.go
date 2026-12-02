@@ -18,9 +18,11 @@ type fakeStore struct {
 	mu   sync.Mutex
 	rows map[[2]string]*row
 	err  error
+	// names stands in for the imported usernames.
+	names map[string]string
 }
 
-func newStore() *fakeStore { return &fakeStore{rows: map[[2]string]*row{}} }
+func newStore() *fakeStore { return &fakeStore{rows: map[[2]string]*row{}, names: map[string]string{}} }
 
 func (s *fakeStore) set(guild, user string, xp int64) {
 	s.rows[[2]string{guild, user}] = &row{xp: xp}
@@ -69,4 +71,29 @@ func (s *fakeStore) Members(_ context.Context, guild string) ([]levels.Member, e
 	}
 	sortMembers(out)
 	return out, nil
+}
+
+func (s *fakeStore) Rank(ctx context.Context, guild, user string) (levels.Member, int, bool, error) {
+	all, err := s.Members(ctx, guild)
+	if err != nil {
+		return levels.Member{}, 0, false, err
+	}
+	for i, m := range all {
+		if m.UserID == user {
+			return m, i + 1, true, nil
+		}
+	}
+	return levels.Member{}, 0, false, nil
+}
+
+func (s *fakeStore) Page(ctx context.Context, guild string, offset, limit int) ([]levels.Member, int, error) {
+	all, err := s.Members(ctx, guild)
+	if err != nil {
+		return nil, 0, err
+	}
+	page := all[min(offset, len(all)):min(offset+limit, len(all))]
+	for i := range page {
+		page[i].Username = s.names[page[i].UserID]
+	}
+	return page, len(all), nil
 }
