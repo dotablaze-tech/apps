@@ -1,0 +1,143 @@
+# Blazebot
+
+Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
+is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`.
+
+## Configuration
+
+| Env                    | Purpose                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `DISCORD_BOT_TOKEN`    | Required                                                                         |
+| `MODE`                 | `production` (default), `non` or `local`                                         |
+| `WHITELISTED_GUILDS`   | Comma-separated guild IDs. Enforced whenever set; required outside `production`  |
+| `DATABASE_URL`         | A `postgres://` DSN. Any other form (such as `jdbc:`) is ignored                 |
+| `DATABASE_HOST`        | With the next four, used instead (TLS required) when there is no `postgres://`   |
+| `DATABASE_PORT`        | Default `5432`                                                                   |
+| `DATABASE_NAME`        |                                                                                  |
+| `DATABASE_USER`        |                                                                                  |
+| `DATABASE_PASSWORD`    |                                                                                  |
+| `GUILD_CONFIG_FILE`    | Default `/etc/blazebot/guilds.json`; only the default path may be missing        |
+| `TWITCH_CLIENT_ID`     | Optional. Twitch features are off unless both Twitch values are non-empty        |
+| `TWITCH_CLIENT_SECRET` | Optional                                                                         |
+| `API_PORT`             | Probe port, default `8080`                                                       |
+| `DEBUG`                | `true` for debug logs                                                            |
+
+With no `WHITELISTED_GUILDS` (production only) the bot serves every guild it is in and registers commands globally.
+Otherwise it ignores events from other guilds and registers commands per listed guild.
+
+The Discord application needs the Server Members, Presence and Message Content privileged intents enabled.
+
+## Guild config
+
+Declarative and not secret: which features are on in which guild. Postgres holds state only. Every guild, channel and
+role ID is a **string**.
+
+```json
+{
+  "guilds": {
+    "111111111111111111": {
+      "audit": { "channel_id": "222222222222222222" },
+      "welcome": { "role_id": "333333333333333333" }
+    }
+  }
+}
+```
+
+The section names and fields above are illustrative: each module defines and decodes its own section, and an absent or
+`null` section means the module is off for that guild.
+
+## Running locally
+
+```bash
+docker run --rm -d --name blazebot-pg -e POSTGRES_PASSWORD=local -p 127.0.0.1:5432:5432 postgres:18
+
+export DATABASE_URL='postgres://postgres:local@127.0.0.1:5432/postgres?sslmode=disable'
+export MODE=local WHITELISTED_GUILDS=<test guild id> GUILD_CONFIG_FILE=./guilds.json
+read -rsp 'Bot token: ' DISCORD_BOT_TOKEN && export DISCORD_BOT_TOKEN
+
+go run ./apps/go/blazebot
+```
+
+Run those from the workspace root. The schema is created on boot.
+
+- `GET /liveness`: 200 while the process runs, including during migrations.
+- `GET /readiness`: 200 once the gateway has sent READY and the database answers.
+- `main healthcheck`: the container's HEALTHCHECK.
+
+## Adding a module
+
+A module is a package under `libs/go/blazebot` implementing `bot.Module`, listed in `modules()` in
+[`main.go`](main.go). [`ping`](../../../libs/go/blazebot/ping/ping.go) is the smallest example.
+
+```go
+type module struct{}
+
+func New() bot.Module { return module{} }
+
+func (module) Name() string { return "welcome" }
+
+func (module) Init(r *bot.Router, d bot.Deps) error {
+	bot.On(r, func(ctx context.Context, e *discordgo.GuildMemberAdd) {
+		var cfg struct {
+			RoleID string `json:"role_id"`
+		}
+		ok, err := d.Guilds.Section(e.GuildID, "welcome", &cfg)
+		if err != nil {
+			d.Log.Error("guild config", "error", err)
+		}
+		if !ok {
+			return
+		}
+		if err := d.Discord.GuildMemberRoleAdd(e.GuildID, e.User.ID, cfg.RoleID, discordgo.WithContext(ctx)); err != nil {
+			d.Log.Error("add role", "error", err)
+		}
+	})
+	return nil
+}
+```
+
+- Slash commands: `r.Command(&discordgo.ApplicationCommand{...}, handler)`.
+- Background loops: also implement `bot.Runner`.
+- Call Discord only through `d.Discord`. A missing method is added to `bot.Discord` and `bottest.FakeDiscord`.
+- Handlers run concurrently across events.
+- Events from disallowed guilds never reach handlers, but `Ready` and `d.State` still list every guild: check
+  `d.Cfg.GuildAllowed` before acting on those.
+
+Test with the fake gateway:
+
+```go
+gw := bottest.NewGatewayWith(t, bottest.Options{
+	GuildsJSON: `{"guilds":{"1":{"welcome":{"role_id":"2"}}}}`,
+}, welcome.New())
+gw.Send(&discordgo.GuildMemberAdd{Member: &discordgo.Member{GuildID: "1", User: &discordgo.User{ID: "3"}}})
+// gw.Discord.Calls now holds GuildMemberRoleAdd("1", "3", "2")
+```
+
+## Adding a migration
+
+Add `libs/go/blazebot/store/migrations/NNNN_name.sql`. Files run once each on boot, in filename order, each in its own
+transaction, tracked in `blazebot.schema_migrations`. Tables live in the `blazebot` schema (the connection's
+`search_path`).
+
+Numbers are assigned up front so parallel work never collides: `0001_core` (scaffold), `0002_audit`, `0003_levels`,
+`0004_twitch`, `0005_welcome`. A lower number can therefore run after a higher one, so depend only on `0001` and your own
+feature's files. Never edit a file that has shipped.
+
+The real-database test is skipped unless pointed at a throwaway database; it **drops the `blazebot` schema**:
+
+```bash
+BLAZEBOT_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./libs/go/blazebot/store/
+```
+
+## Seeding secrets
+
+Run [`tools/seed-vault.sh`](tools/seed-vault.sh) in your own terminal, not through an agent. It checks the Discord token
+and Twitch credentials, writes `discord_bot_token`, `twitch_client_id` and `twitch_client_secret` to
+`kv/dotablaze-tech-blazebot`, and prints the invite URL. `SKIP_TWITCH=1` leaves Twitch alone and `TEST_GUILD_ID=<id>`
+locks the invite to one server.
+
+## Commands
+
+```bash
+npx nx run-many -t lint test build -p blazebot go-blazebot
+```

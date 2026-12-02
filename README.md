@@ -13,8 +13,8 @@ infrastructure.
 ## 📁 Structure Overview
 
 - **apps/** – Deployable applications, grouped by language or runtime.
-- **libs/** – Go libraries used by `meowbot`, under `libs/go/meowbot/` (`feature/api`, `feature/db`,
-  `feature/handler`, `feature/state`, `util`).
+- **libs/** – Go libraries: `libs/go/meowbot/` (`feature/api`, `feature/db`, `feature/handler`, `feature/state`,
+  `util`) for `meowbot`, and the single module `libs/go/blazebot/` for `blazebot`.
 - **tools/** – Automation scripts, such as `update-app.sh` (see [tools/README.md](tools/README.md)).
 - **packages/** – npm workspace packages (currently empty).
 
@@ -24,9 +24,12 @@ infrastructure.
 │   ├── database/
 │   │   └── meowbotdb/       # Postgres image with the meowbot schema
 │   └── go/
+│       ├── blazebot/        # Discord bot (moderation and community features)
+│       ├── clipbot/         # Twitch !clip service
 │       └── meowbot/         # Discord bot
 ├── libs/
 │   └── go/
+│       ├── blazebot/        # config, store, bot, bottest, api, ping
 │       └── meowbot/
 │           ├── feature/     # api, db, handler, state
 │           └── util/
