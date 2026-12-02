@@ -16,17 +16,28 @@ type roleCache struct {
 	byID map[[2]string]discordgo.Role
 }
 
-// swap stores r and returns what was there before.
-func (c *roleCache) swap(guildID string, r discordgo.Role) (old discordgo.Role, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// put stores r. Callers hold mu.
+func (c *roleCache) put(guildID string, r discordgo.Role) {
 	if c.byID == nil {
 		c.byID = map[[2]string]discordgo.Role{}
 	}
-	key := [2]string{guildID, r.ID}
-	old, ok = c.byID[key]
-	c.byID[key] = r
-	return old, ok
+	c.byID[[2]string{guildID, r.ID}] = r
+}
+
+func (c *roleCache) set(guildID string, r discordgo.Role) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.put(guildID, r)
+}
+
+// add stores r unless the role is already known, which means a later update of
+// it was handled first.
+func (c *roleCache) add(guildID string, r discordgo.Role) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byID[[2]string{guildID, r.ID}]; !ok {
+		c.put(guildID, r)
+	}
 }
 
 func (c *roleCache) get(guildID, roleID string) (discordgo.Role, bool) {
@@ -50,10 +61,15 @@ func (m *module) registerRoles(r *bot.Router) {
 		if m.guilds[e.ID] == nil {
 			return
 		}
+		// Copied first: refresh takes the state lock while holding the cache's.
 		m.d.State.RLock()
-		defer m.d.State.RUnlock()
-		for _, role := range e.Roles {
-			m.roles.swap(e.ID, *role)
+		roles := make([]discordgo.Role, len(e.Roles))
+		for i, role := range e.Roles {
+			roles[i] = *role
+		}
+		m.d.State.RUnlock()
+		for _, role := range roles {
+			m.roles.set(e.ID, role)
 		}
 	})
 	bot.On(r, m.roleCreate)
@@ -65,17 +81,39 @@ func (m *module) roleCreate(_ context.Context, e *discordgo.GuildRoleCreate) {
 	if m.guilds[e.GuildID] == nil {
 		return
 	}
-	m.roles.swap(e.GuildID, *e.Role)
+	m.roles.add(e.GuildID, *e.Role)
 	embed := m.serverEmbed(e.GuildID, "Role Created: "+e.Role.Name, e.Role.ID, colorGreen, "")
 	m.awaitRole(e.GuildID, e.Role.ID, discordgo.AuditLogActionRoleCreate, embed)
+}
+
+// refreshRole moves the cached role forward and returns it before and after.
+// Handlers of two quick edits can run in either order and role events carry no
+// version, so "after" is read from discordgo's cache, which is written in
+// arrival order: a diff then never runs backwards. The limit is that edits
+// handled late are reported as one change, or not at all if they cancel out.
+func (m *module) refreshRole(guildID string, event discordgo.Role) (old, now discordgo.Role, ok bool) {
+	m.roles.mu.Lock()
+	defer m.roles.mu.Unlock()
+	old, ok = m.roles.byID[[2]string{guildID, event.ID}]
+	now = event
+	latest, err := m.d.State.Role(guildID, event.ID)
+	if err == nil {
+		m.d.State.RLock()
+		now = *latest
+		m.d.State.RUnlock()
+	}
+	// A role missing from both was deleted and must not be cached again.
+	if ok || err == nil {
+		m.roles.put(guildID, now)
+	}
+	return old, now, ok
 }
 
 func (m *module) roleUpdate(_ context.Context, e *discordgo.GuildRoleUpdate) {
 	if m.guilds[e.GuildID] == nil {
 		return
 	}
-	now := *e.Role
-	old, ok := m.roles.swap(e.GuildID, now)
+	old, now, ok := m.refreshRole(e.GuildID, *e.Role)
 	if !ok || (old.Name == now.Name && old.Color == now.Color && old.Permissions == now.Permissions) {
 		return
 	}
