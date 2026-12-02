@@ -22,7 +22,8 @@ npx nx build stream-overlays    # writes packages/stream-overlays/dist/feed/
 | `demo.html`                                         | A self-contained preview that fakes StreamElements; see [Preview](#preview) |
 
 To install by hand: StreamElements > Overlays > an overlay > add **Static / Custom > Custom
-widget** > Open editor, then paste each pane. Size the widget 1200x100.
+widget** > Open editor, then paste each pane. Size the widget 1200x100; the Size field only
+shrinks the feed inside that box, so make it bigger by scaling the source in OBS or Moblin.
 
 ## Presets
 

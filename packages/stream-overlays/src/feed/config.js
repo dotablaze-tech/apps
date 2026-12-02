@@ -9,6 +9,8 @@ import { DISPLAYS } from './strategies/displays.js';
 import { TRANSITIONS } from './strategies/transitions.js';
 import { PROVIDERS } from './providers/index.js';
 
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
 const clamp = (v, lo, hi, fallback) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -29,7 +31,7 @@ export function parseOrder(value) {
   const listed = String(value || '')
     .split(',')
     .map((s) => s.trim())
-    .filter((k) => k in PROVIDERS && !seen.has(k) && seen.add(k));
+    .filter((k) => has(PROVIDERS, k) && !seen.has(k) && seen.add(k));
   // Types left out of the list still get a slot, at the end, so enabling one always shows it.
   return [...listed, ...Object.keys(PROVIDERS).filter((k) => !seen.has(k))];
 }
@@ -37,12 +39,12 @@ export function parseOrder(value) {
 export function resolveConfig(fieldData = {}) {
   const f = fieldDefaults();
   for (const [k, v] of Object.entries(fieldData || {})) {
-    if (k in f && v !== undefined && v !== null && v !== '') f[k] = v;
+    if (has(f, k) && v !== undefined && v !== null && v !== '') f[k] = v;
   }
-  const presetName = f.preset in PRESETS ? f.preset : 'christmas';
+  const presetName = has(PRESETS, f.preset) ? f.preset : 'christmas';
   const preset = PRESETS[presetName];
   const pick = (key, registry) =>
-    f[key] !== 'preset' && f[key] in registry ? f[key] : preset[key];
+    f[key] !== 'preset' && has(registry, f[key]) ? f[key] : preset[key];
 
   const rotate =
     Number(f.rotateSeconds) > 0
@@ -57,7 +59,7 @@ export function resolveConfig(fieldData = {}) {
     display: pick('display', DISPLAYS),
     transition: pick('transition', TRANSITIONS),
     align: pick('align', ALIGNS),
-    scale: clamp(f.scale, 40, 200, 100) / 100,
+    scale: clamp(f.scale, 40, 100, 100) / 100,
     order,
     goals: {
       subscriber: clamp(f.subGoalTarget, 1, 1e7, 25),

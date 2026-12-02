@@ -53,6 +53,10 @@ test('rejects syntax it cannot bundle', () => {
     () => parseModule("import { a as b } from './x.js';\n", 'm.js'),
     /renamed imports/,
   );
+  assert.throws(
+    () => parseModule('export let n = 1;\n', 'm.js'),
+    /unsupported module syntax/,
+  );
 });
 
 test('reports a missing export and an import cycle', () => {

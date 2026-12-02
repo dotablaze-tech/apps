@@ -24,6 +24,8 @@ function fontsReady() {
 }
 
 let feed = null;
+// Events that arrive while the fonts load are held, not dropped.
+const early = [];
 
 window.addEventListener('onWidgetLoad', (obj) => {
   const detail = obj.detail || {};
@@ -33,10 +35,15 @@ window.addEventListener('onWidgetLoad', (obj) => {
   fontsReady().then(() => {
     feed = createFeed({ cfg, view, clock });
     feed.load(session);
+    early.splice(0).forEach(([listener, event]) => feed.event(listener, event));
+    // The font stylesheet can register its faces after the first measure; size again when it does.
+    document.fonts.addEventListener('loadingdone', () => feed.remeasure());
   });
 });
 
 window.addEventListener('onEventReceived', (obj) => {
-  if (!feed || !obj.detail) return;
-  feed.event(obj.detail.listener || '', obj.detail.event || {});
+  if (!obj.detail) return;
+  const args = [obj.detail.listener || '', obj.detail.event || {}];
+  if (feed) feed.event(...args);
+  else early.push(args);
 });
