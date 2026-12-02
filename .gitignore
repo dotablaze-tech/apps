@@ -43,6 +43,7 @@ Thumbs.db
 
 # Go build output
 apps/go/meowbot/meowbot
+apps/go/blazebot/blazebot
 
 .claude/worktrees
 .claude/settings.local.json
