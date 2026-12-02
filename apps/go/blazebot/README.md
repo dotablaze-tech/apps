@@ -218,6 +218,11 @@ The bot needs View Audit Log in the server, and View Channel, Send Messages and 
 - Deleting a message that was never cached (older than the retention, or sent while the bot was down) logs only the
   channel and message ID.
 - At most 100 posts wait per guild; more are dropped with a warning.
+- An edit that removes attachments lists their names.
+- A deleted message's copy is removed once its post succeeds. If the post fails, the copy stays until retention.
+- Quick successive edits of one role may be logged as a single change, because Discord's events can be handled out of
+  order and carry no version.
+- On shutdown, waiting posts go out without an executor, within 5 seconds; any left over are counted in the log.
 
 ## Running locally
 
