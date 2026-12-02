@@ -284,3 +284,46 @@ func TestHandlersForOneMessageRunOneAtATime(t *testing.T) {
 		t.Fatalf("got %q", d)
 	}
 }
+
+func (h *harness) attach(m *discordgo.Message, files ...string) *discordgo.Message {
+	for _, f := range files {
+		name, query, _ := strings.Cut(f, "?")
+		m.Attachments = append(m.Attachments, &discordgo.MessageAttachment{
+			Filename: name, URL: "https://cdn/" + name + "?" + query,
+		})
+	}
+	return m
+}
+
+func (h *harness) editFiles(id, content string, files ...string) {
+	m := h.attach(h.message(id, chat, content, user()), files...)
+	now := h.gw.Now()
+	m.EditedTimestamp = &now
+	h.gw.Send(&discordgo.MessageUpdate{Message: m})
+}
+
+func TestRemovedAttachmentIsLogged(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(&discordgo.MessageCreate{Message: h.attach(h.message("10", chat, "look", user()), "a.png", "b.png", "b.png")})
+	h.editFiles("10", "look", "a.png", "b.png")
+	e := h.post()
+	if got := field(e, "Removed attachments"); got != "b.png" || field(e, "Before") != "" {
+		t.Fatalf("got %s", dump([]*discordgo.MessageEmbed{e}))
+	}
+	h.editFiles("10", "looked")
+	e = h.post()
+	if field(e, "Removed attachments") != "a.png\nb.png" || field(e, "After") != "looked" {
+		t.Fatalf("got %s", dump([]*discordgo.MessageEmbed{e}))
+	}
+}
+
+// Attachment URLs are signed and change without the files changing.
+func TestRefreshedAttachmentURLsAreNotLogged(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(&discordgo.MessageCreate{Message: h.attach(h.message("10", chat, "look", user()), "a.png?ex=1")})
+	h.editFiles("10", "look", "a.png?ex=2")
+	h.none()
+	if got := h.store.rows["10"].Attachments[0].URL; got != "https://cdn/a.png?ex=2" {
+		t.Fatalf("url %q", got)
+	}
+}
