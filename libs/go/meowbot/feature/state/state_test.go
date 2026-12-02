@@ -90,8 +90,20 @@ func TestGetOrCreate_NoRowIsFreshState(t *testing.T) {
 
 func TestReset(t *testing.T) {
 	store = make(map[string]*GuildState)
-	store["g4"] = &GuildState{MeowCount: 9, LastUserID: "u5"}
-	Reset("g4")
+	store["g4"] = &GuildState{MeowCount: 9, LastUserID: "u5", HighScore: 12, HighScoreUserID: "u6"}
+	var saved db.GuildStreak
+	upsertGuildStreak = func(_ context.Context, streak db.GuildStreak) error {
+		saved = streak
+		return nil
+	}
+
+	assert.NoError(t, Reset(context.Background(), "g4"))
+	assert.Equal(t, db.GuildStreak{
+		GuildID:         "g4",
+		LastUserID:      strPtr(""),
+		HighScore:       12,
+		HighScoreUserID: strPtr("u6"),
+	}, saved)
 	gs := store["g4"]
 	assert.Equal(t, 0, gs.MeowCount)
 	assert.Equal(t, "", gs.LastUserID)

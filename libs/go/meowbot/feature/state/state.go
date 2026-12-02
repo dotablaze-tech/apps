@@ -19,6 +19,9 @@ var (
 	getGuildStreak = func(ctx context.Context, guildID string) (*db.GuildStreak, error) {
 		return db.GetGuildStreak(ctx, db.DB, guildID)
 	}
+	upsertGuildStreak = func(ctx context.Context, streak db.GuildStreak) error {
+		return db.UpsertGuildStreak(ctx, db.DB, streak)
+	}
 
 	mu    sync.Mutex
 	store = make(map[string]*GuildState)
@@ -50,13 +53,27 @@ func GetOrCreate(ctx context.Context, guildID string) (*GuildState, error) {
 	return gs, nil
 }
 
-func Reset(guildID string) {
+// Reset ends the guild's current streak. It is persisted so that a restart
+// cannot revive it.
+func Reset(ctx context.Context, guildID string) error {
 	mu.Lock()
-	defer mu.Unlock()
-	if gs, ok := store[guildID]; ok {
-		gs.MeowCount = 0
-		gs.LastUserID = ""
+	gs, ok := store[guildID]
+	if !ok {
+		mu.Unlock()
+		return nil
 	}
+	gs.MeowCount = 0
+	gs.LastUserID = ""
+	highScore, highScoreUserID := gs.HighScore, gs.HighScoreUserID
+	mu.Unlock()
+
+	lastUserID := ""
+	return upsertGuildStreak(ctx, db.GuildStreak{
+		GuildID:         guildID,
+		LastUserID:      &lastUserID,
+		HighScore:       highScore,
+		HighScoreUserID: &highScoreUserID,
+	})
 }
 
 func deref(s *string) string {

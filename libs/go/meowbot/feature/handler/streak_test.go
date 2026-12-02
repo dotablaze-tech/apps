@@ -18,3 +18,26 @@ func TestFailedStreakReadKeepsStoredHighScore(t *testing.T) {
 		t.Fatalf("after recovery: stored count=%d highScore=%d, want 8 and 50", row.count, row.highScore)
 	}
 }
+
+func TestResetIsPersisted(t *testing.T) {
+	cases := []struct {
+		name, guildID, userID, content string
+	}{
+		{"non-meow", "g-reset-nonmeow", "b", "woof"},
+		{"repeat meow", "g-reset-repeat", "a", "meow"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake, sess, _ := setupHandlerTest(t)
+			fake.setStreak(c.guildID, streakRow{count: 4, lastUserID: "a", highScore: 9, highUserID: "z"})
+
+			sendTestMessage(sess, c.guildID, c.userID, c.content)
+
+			want := streakRow{count: 0, lastUserID: "", highScore: 9, highUserID: "z"}
+			if row := fake.streak(c.guildID); row != want {
+				t.Fatalf("stored %+v, want %+v", row, want)
+			}
+		})
+	}
+}
