@@ -21,6 +21,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"libs/go/blazebot/api"
+	"libs/go/blazebot/audit"
 	"libs/go/blazebot/bot"
 	"libs/go/blazebot/config"
 	"libs/go/blazebot/levels"
@@ -39,6 +40,7 @@ func modules() []bot.Module {
 		levels.New(),
 		twitch.New(),
 		live.New(),
+		audit.New(),
 	}
 }
 
