@@ -1,17 +1,20 @@
 // Command blazebot is the Discord bot. `blazebot healthcheck` probes a running
-// instance.
+// instance and `blazebot import-mee6` copies MEE6's XP into the database.
 package main
 
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -185,7 +188,67 @@ func runHealthcheck(ctx context.Context, port string) error {
 	return nil
 }
 
+const importUsage = "usage: blazebot import-mee6 --source-guild <id> --target-guild <id> [--dry-run]"
+
+func parseImportArgs(args []string) (levels.ImportRequest, error) {
+	var req levels.ImportRequest
+	flags := flag.NewFlagSet("import-mee6", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&req.Source, "source-guild", "", "")
+	flags.StringVar(&req.Target, "target-guild", "", "")
+	flags.BoolVar(&req.DryRun, "dry-run", false, "")
+	if err := flags.Parse(args); err != nil {
+		return levels.ImportRequest{}, fmt.Errorf("%w\n%s", err, importUsage)
+	}
+	// Parsing stops at a stray word, which would silently drop a later
+	// --dry-run.
+	if flags.NArg() > 0 {
+		return levels.ImportRequest{}, fmt.Errorf("unexpected argument %q\n%s", flags.Arg(0), importUsage)
+	}
+	for _, id := range []string{req.Source, req.Target} {
+		if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+			return levels.ImportRequest{}, fmt.Errorf("a guild ID is missing or not a number\n%s", importUsage)
+		}
+	}
+	return req, nil
+}
+
+// runImport needs the database only; it never connects to Discord.
+func runImport(ctx context.Context, args []string, out io.Writer) error {
+	req, err := parseImportArgs(args)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	// A dry run writes nothing, the schema included.
+	if !req.DryRun {
+		if err := store.Migrate(ctx, db); err != nil {
+			return err
+		}
+	}
+	return levels.Import(ctx, levels.NewMEE6(), levels.NewSQLStore(db), req, time.Now(), out)
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "import-mee6" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		err := runImport(ctx, os.Args[2:], os.Stdout)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "import-mee6:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		// Not config.Load: the probe needs only the port.
 		port := os.Getenv("API_PORT")

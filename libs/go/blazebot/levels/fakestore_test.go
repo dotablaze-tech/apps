@@ -19,7 +19,8 @@ type fakeStore struct {
 	rows map[[2]string]*row
 	err  error
 	// names stands in for the imported usernames.
-	names map[string]string
+	names   map[string]string
+	imports int
 }
 
 func newStore() *fakeStore { return &fakeStore{rows: map[[2]string]*row{}, names: map[string]string{}} }

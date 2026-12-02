@@ -114,6 +114,18 @@ and its own role above the tier roles.
 `/rank [user]` shows level, progress, total XP and place; `/leaderboard [page]` lists ten members a page. Replies are
 visible only to the caller outside `bot_channel_ids` and the level-up channel.
 
+### Importing from MEE6
+
+```bash
+blazebot import-mee6 --source-guild <MEE6 server id> --target-guild <server to write> [--dry-run]
+```
+
+Copies MEE6's public leaderboard into the database; it reads the same environment as the bot and does not connect to
+Discord. MEE6's XP and message counts replace what is held for each listed member; others are left alone, and running it
+again is safe. `--dry-run` prints what would be added or changed and writes nothing. After a real run it fetches the
+leaderboard again and lists every row that differs, exiting non-zero if any does. Source and target differ when rehearsing
+in a test server. In the cluster: `kubectl exec -n <namespace> deploy/<deployment> -- /app/main import-mee6 ...`.
+
 ## Running locally
 
 ```bash
