@@ -1,13 +1,14 @@
 // A deliberately small bundler. A StreamElements custom widget takes one JS blob with no module
 // loader, while the source stays as plain ES modules so node can test it directly. Supported
-// syntax is the subset the source uses: relative named imports and `export function|const|let|
-// class` declarations. Anything else fails loudly instead of producing a broken widget.
+// syntax is the subset the source uses: relative named imports and `export function|const|class`
+// declarations. `export let` is refused because importers would get a copy, not a live binding.
+// Anything else fails loudly instead of producing a broken widget.
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 
 const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"];?[ \t]*$/gm;
 const EXPORT_DECL =
-  /^export\s+(?:async\s+)?(function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
+  /^export\s+(?:async\s+)?(function\*?|const|class)\s+([A-Za-z_$][\w$]*)/gm;
 
 export function parseModule(source, file) {
   const imports = [];

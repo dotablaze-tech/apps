@@ -74,7 +74,14 @@ export const FIELDS = {
     fromPreset(ALIGNS),
     'preset',
   ),
-  scale: slider(LOOK, 'Size (%)', 100, 40, 200, 5),
+  scale: slider(
+    LOOK,
+    'Size (%) — to go bigger, scale the source in OBS',
+    100,
+    40,
+    100,
+    5,
+  ),
 
   showFollower: checkbox(ITEMS, 'Show latest follower', true),
   showSubscriber: checkbox(ITEMS, 'Show latest sub', true),

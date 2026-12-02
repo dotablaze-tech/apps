@@ -54,6 +54,7 @@ export function createFeed({ cfg, view, clock }) {
         if (store.get(loud.type) !== loud) return;
         store.set({ ...loud, word: 'latest' });
         remeasure();
+        if (current === loud.type) show(store.get(loud.type));
       }, cfg.highlightMs + cfg.holdMs);
     }
   }
@@ -79,6 +80,9 @@ export function createFeed({ cfg, view, clock }) {
         (listener === 'event:test' || (event && event.isTest))
       )
         return false;
+      if (listener === 'event:test' && event && event.listener && event.event) {
+        return this.event(event.listener, { ...event.event, isTest: true });
+      }
       const updates = [];
       let delay = 0;
       for (const p of providers) {
@@ -101,6 +105,8 @@ export function createFeed({ cfg, view, clock }) {
     stop() {
       rotation.stop();
     },
+
+    remeasure,
 
     // For tests and the demo page.
     items: () => store.list().map(present),

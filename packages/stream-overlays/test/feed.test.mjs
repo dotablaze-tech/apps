@@ -161,3 +161,29 @@ test('one item alone does not re-render itself every interval', () => {
   clock.advance(60000);
   assert.equal(view.log.length, 1);
 });
+
+test('the editor nested test event is unwrapped when tests are let through', () => {
+  const { clock, view, feed } = setup({
+    eventTiming: 'immediate',
+    ignoreTests: false,
+  });
+  const nested = { listener: 'follower-latest', event: { name: 'Emulated' } };
+  assert.equal(feed.event('event:test', nested), true);
+  clock.advance(0);
+  assert.equal(view.log.at(-1).name, 'Emulated');
+  const blocked = setup({ eventTiming: 'immediate' });
+  assert.equal(blocked.feed.event('event:test', nested), false);
+});
+
+test('the item on screen is re-rendered when "New" turns back into "Latest"', () => {
+  const { clock, view, feed } = setup({
+    eventTiming: 'immediate',
+    highlightSeconds: 3,
+    holdSeconds: 2,
+  });
+  feed.event('follower-latest', { name: 'SnowyNugget' });
+  clock.advance(0);
+  assert.equal(view.log.at(-1).label, 'New follower');
+  clock.advance(5000);
+  assert.equal(view.log.at(-1).label, 'Latest follower');
+});

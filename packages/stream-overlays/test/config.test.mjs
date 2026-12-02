@@ -53,6 +53,11 @@ test('hidden item types leave the order; unlisted ones join at the end', () => {
   assert.ok(!cfg.order.includes('followerGoal'));
 });
 
+test('order text cannot reach object prototype keys', () => {
+  assert.ok(!parseOrder('toString,constructor,follower').includes('toString'));
+  assert.equal(resolveConfig({ preset: 'toString' }).preset, 'christmas');
+});
+
 test('custom colours apply only when switched on', () => {
   assert.equal(resolveConfig({ colorPanel: '#000000' }).colors, null);
   const cfg = resolveConfig({
