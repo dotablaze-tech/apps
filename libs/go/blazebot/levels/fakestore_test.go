@@ -74,6 +74,18 @@ func (s *fakeStore) Members(_ context.Context, guild string) ([]levels.Member, e
 	return out, nil
 }
 
+func (s *fakeStore) XP(_ context.Context, guild, user string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return 0, s.err
+	}
+	if r := s.rows[[2]string{guild, user}]; r != nil {
+		return r.xp, nil
+	}
+	return 0, nil
+}
+
 func (s *fakeStore) Rank(ctx context.Context, guild, user string) (levels.Member, int, bool, error) {
 	all, err := s.Members(ctx, guild)
 	if err != nil {
