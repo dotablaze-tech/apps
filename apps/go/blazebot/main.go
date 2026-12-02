@@ -27,6 +27,7 @@ import (
 	"libs/go/blazebot/ping"
 	"libs/go/blazebot/store"
 	"libs/go/blazebot/welcome"
+	"libs/go/blazebot/twitch"
 )
 
 // modules lists the bot's features; a new feature is added here.
@@ -35,6 +36,7 @@ func modules() []bot.Module {
 		ping.New(),
 		welcome.New(),
 		levels.New(),
+		twitch.New(),
 	}
 }
 
