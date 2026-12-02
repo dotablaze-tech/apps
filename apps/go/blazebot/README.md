@@ -1,8 +1,8 @@
 # Blazebot
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
-is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping` and
-welcome messages with auto-roles.
+is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`,
+welcome messages with auto-roles, and XP levels.
 
 ## Configuration
 
@@ -76,6 +76,40 @@ The section names and fields above are illustrative: each module defines and dec
   server errors are retried on the member's next update or the next restart.
 - The bot needs Manage Roles, with its own role above every auto-role.
 - Outside `MODE=production`, `/simulate-join` (Manage Server) forgets your record and runs the join again for you.
+
+### `levels`
+
+XP on MEE6's curve: 15 to 25 XP for a message, at most once a minute per member. Bots, webhooks, system notices, direct
+messages and excluded channels (and their threads) earn nothing.
+
+```json
+"levels": {
+  "levelup_channel_id": "444444444444444444",
+  "excluded_channel_ids": ["555555555555555555"],
+  "bot_channel_ids": ["444444444444444444"],
+  "tiers": [
+    { "level": 5, "role_id": "666666666666666666" },
+    { "level": 10, "role_id": "777777777777777777" }
+  ],
+  "stack_tiers": false,
+  "shadow": false,
+  "levelup_message": "GG {user}, you just advanced to level {level}!"
+}
+```
+
+| Key                    | Meaning                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `levelup_channel_id`   | Where level-ups are announced. Omit to announce nothing                                 |
+| `excluded_channel_ids` | Channels that earn no XP                                                                |
+| `bot_channel_ids`      | Channels where level commands reply publicly, as in the level-up channel                |
+| `tiers`                | Roles granted from a level up                                                           |
+| `stack_tiers`          | `false` (default): only the highest tier, lower ones are removed. `true`: keep them all |
+| `shadow`               | Count XP but post nothing and change no roles; intended changes are logged              |
+| `levelup_message`      | `{user}` and `{level}` are replaced. Defaults to the text above                         |
+
+Tier roles are applied on level-up and, for everyone with XP, whenever the guild becomes available (each start). A role
+above a member's level is never removed, and roles not listed in `tiers` are never touched. The bot needs Manage Roles
+and its own role above the tier roles.
 
 ## Running locally
 

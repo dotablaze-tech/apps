@@ -1,0 +1,110 @@
+package levels_test
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"libs/go/blazebot/config"
+	"libs/go/blazebot/levels"
+	"libs/go/blazebot/store"
+)
+
+// postgres returns a SQL store and two guild IDs no other run uses.
+func postgres(t *testing.T) (*levels.SQLStore, string, string) {
+	t.Helper()
+	dsn := os.Getenv("BLAZEBOT_TEST_DATABASE_URL")
+	// Running the migrations changes the schema, so only a local throwaway
+	// server will do, never a port-forward to a shared database.
+	u, err := url.Parse(dsn)
+	if dsn == "" || err != nil || os.Getenv("BLAZEBOT_TEST_DATABASE_THROWAWAY") != "1" ||
+		(u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" && u.Hostname() != "::1") {
+		t.Skip("needs a loopback BLAZEBOT_TEST_DATABASE_URL and BLAZEBOT_TEST_DATABASE_THROWAWAY=1")
+	}
+	db, err := store.Open(context.Background(), config.App{DatabaseURL: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprintf("levels-test-%d", time.Now().UnixNano())
+	a, b := id+"-a", id+"-b"
+	t.Cleanup(func() {
+		for _, q := range []string{
+			"DELETE FROM member_xp WHERE guild_id IN ($1, $2)",
+			"DELETE FROM mee6_import WHERE guild_id IN ($1, $2)",
+		} {
+			if _, err := db.ExecContext(context.Background(), q, a, b); err != nil {
+				t.Error(err)
+			}
+		}
+		_ = db.Close()
+	})
+	return levels.NewSQLStore(db), a, b
+}
+
+func TestSQLAwardHonoursTheCooldown(t *testing.T) {
+	s, g, _ := postgres(t)
+	ctx := context.Background()
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	award := func(after time.Duration, xp int64) (int64, bool) {
+		total, awarded, err := s.Award(ctx, g, "u", xp, start.Add(after), time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total, awarded
+	}
+
+	if total, ok := award(0, 20); !ok || total != 20 {
+		t.Fatalf("first message: %d %v", total, ok)
+	}
+	if _, ok := award(0, 20); ok {
+		t.Fatal("a second message at the same instant was awarded")
+	}
+	if _, ok := award(59*time.Second, 20); ok {
+		t.Fatal("awarded inside the cooldown")
+	}
+	if total, ok := award(time.Minute, 15); !ok || total != 35 {
+		t.Fatalf("after the cooldown: %d %v", total, ok)
+	}
+	got, err := s.Members(ctx, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []levels.Member{{UserID: "u", XP: 35, Messages: 4}}) {
+		t.Fatalf("members %+v", got)
+	}
+}
+
+func TestSQLConcurrentMessagesAwardOnce(t *testing.T) {
+	s, g, _ := postgres(t)
+	now := time.Now()
+	var awards atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			_, awarded, err := s.Award(context.Background(), g, "u", 20, now, time.Minute)
+			if err != nil {
+				t.Error(err)
+			}
+			if awarded {
+				awards.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	got, err := s.Members(context.Background(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if awards.Load() != 1 || !slices.Equal(got, []levels.Member{{UserID: "u", XP: 20, Messages: 20}}) {
+		t.Fatalf("awards %d, members %+v", awards.Load(), got)
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"libs/go/blazebot/api"
 	"libs/go/blazebot/bot"
 	"libs/go/blazebot/config"
+	"libs/go/blazebot/levels"
 	"libs/go/blazebot/ping"
 	"libs/go/blazebot/store"
 	"libs/go/blazebot/welcome"
@@ -30,6 +31,7 @@ func modules() []bot.Module {
 	return []bot.Module{
 		ping.New(),
 		welcome.New(),
+		levels.New(),
 	}
 }
 
