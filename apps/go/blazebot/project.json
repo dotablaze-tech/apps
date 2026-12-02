@@ -69,7 +69,7 @@
       "options": {
         "commands": [
           {
-            "command": "docker run --rm -e DISCORD_BOT_TOKEN dotablaze/blazebot:latest",
+            "command": "docker run --rm -p 8080:8080 -e DISCORD_BOT_TOKEN -e DATABASE_URL -e MODE -e WHITELISTED_GUILDS -e TWITCH_CLIENT_ID -e TWITCH_CLIENT_SECRET dotablaze/blazebot:latest",
             "forwardAllArgs": false
           }
         ],
