@@ -145,6 +145,10 @@ Needs both Twitch credentials; without them the module logs one warning and stay
 and each stream is announced once per guild, including across restarts. State follows the Twitch account, not its name;
 after a rename, update `login`.
 
+Delivery is at least once, because a missed alert is worse than a rare duplicate. A stream can be posted twice if the
+bot crashes between sending and saving, or if a send times out after Discord accepted it. A stream already live at the
+first deploy is announced once, so cut over from the old bot while the channels are offline.
+
 ```json
 "twitch": {
   "subscriptions": [

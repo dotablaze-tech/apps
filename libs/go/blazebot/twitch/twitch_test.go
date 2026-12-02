@@ -268,6 +268,52 @@ func TestFailedSaveDoesNotRepostEveryPoll(t *testing.T) {
 	}
 }
 
+// onLog calls fn for every log record.
+type onLog struct {
+	slog.Handler
+	fn func(message string)
+}
+
+func (h onLog) Handle(_ context.Context, r slog.Record) error {
+	h.fn(r.Message)
+	return nil
+}
+
+func (onLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h onLog) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+// Anything done between the send and the save widens the window in which a
+// crash posts the stream twice.
+func TestThePostIsSavedBeforeAnythingElse(t *testing.T) {
+	h := newHarness(t)
+	saved, logged := "", false
+	h.m.d.Log = slog.New(onLog{slog.DiscardHandler, func(message string) {
+		if message == "posted go-live alert" {
+			saved, logged = h.row().StreamID, true
+		}
+	}})
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+
+	if !logged || saved != "42" {
+		t.Fatalf("logged %v with saved stream %q", logged, saved)
+	}
+}
+
+// Delivery is at least once: a send that reports failure is sent again, even
+// though Discord may have accepted it.
+func TestATimedOutSendIsSentAgain(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Discord.Errs = map[string]error{"ChannelMessageSendComplex": context.DeadlineExceeded}
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.gw.Discord.Errs = nil
+	h.poll()
+
+	h.wantSends(2)
+}
+
 // Without the stored row there is no telling whether this stream was posted.
 func TestUnreadableStateSkipsThePost(t *testing.T) {
 	h := newHarness(t)
