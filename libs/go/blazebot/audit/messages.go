@@ -154,13 +154,17 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 		}
 	}
 	before := notCached
+	var removed []string
+	contentChanged := true
 	if old, ok := m.lookup(ctx, e.ID); ok {
 		// A newer edit was handled first.
 		if old.EditedAt != nil && e.EditedTimestamp.Before(*old.EditedAt) {
 			return
 		}
 		next.CreatedAt = old.CreatedAt
-		if old.Content == next.Content {
+		removed = removedFiles(old.Attachments, next.Attachments)
+		contentChanged = old.Content != next.Content
+		if !contentChanged && len(removed) == 0 {
 			if !slices.Equal(old.Attachments, next.Attachments) {
 				save()
 			}
@@ -176,9 +180,32 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 	embed := m.messageEmbed("Message Edited", u, e.ID, colorOrange, fmt.Sprintf(
 		"**Message edited in %s** [Jump to message](https://discord.com/channels/%s/%s/%s)",
 		channelMention(e.ChannelID), e.GuildID, e.ChannelID, e.ID))
-	addField(embed, "Before", before)
-	addField(embed, "After", orElse(next.Content, "*empty*"))
+	if contentChanged {
+		addField(embed, "Before", before)
+		addField(embed, "After", orElse(next.Content, "*empty*"))
+	}
+	if len(removed) > 0 {
+		addField(embed, "Removed attachments", strings.Join(removed, "\n"))
+	}
 	m.send(e.GuildID, embed)
+}
+
+// removedFiles names the attachments of old that now lacks. It compares names
+// because the URLs are signed and change on their own.
+func removedFiles(old, now []Attachment) []string {
+	left := map[string]int{}
+	for _, a := range now {
+		left[a.Filename]++
+	}
+	var out []string
+	for _, a := range old {
+		if left[a.Filename] > 0 {
+			left[a.Filename]--
+			continue
+		}
+		out = append(out, a.Filename)
+	}
+	return out
 }
 
 // entomb marks a message deleted and returns what was cached of it.
