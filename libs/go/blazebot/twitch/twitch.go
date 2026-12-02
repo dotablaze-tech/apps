@@ -1,0 +1,242 @@
+// Package twitch posts a go-live alert when a tracked Twitch channel starts
+// streaming. It polls the Helix API and remembers the last stream announced,
+// so each stream is posted once per guild.
+package twitch
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"libs/go/blazebot/bot"
+)
+
+const (
+	styleFull    = "full"
+	styleCompact = "compact"
+
+	pollInterval   = time.Minute
+	requestTimeout = 10 * time.Second
+)
+
+// Anything else makes Helix reject the whole request, every channel included.
+var validLogin = regexp.MustCompile(`^[a-z0-9_]{1,25}$`)
+
+type subscription struct {
+	guildID string
+
+	Login      string `json:"login"`
+	ChannelID  string `json:"channel_id"`
+	PingRoleID string `json:"ping_role_id"`
+	// Style is full (the default) or compact.
+	Style string `json:"style"`
+}
+
+type module struct {
+	tokenURL string
+	apiURL   string
+	interval time.Duration
+	store    stateStore
+
+	d      bot.Deps
+	helix  *helix
+	subs   []subscription
+	logins []string
+	// unsaved holds records the store refused, so that a database that cannot
+	// be written does not mean a new post on every poll.
+	unsaved map[[2]string]record
+}
+
+// New returns the Twitch alerts module. It reads the "twitch" guild config
+// section and polls only when both Twitch credentials are set.
+func New() bot.Module {
+	return &module{
+		tokenURL: defaultTokenURL,
+		apiURL:   defaultAPIURL,
+		interval: pollInterval,
+		unsaved:  map[[2]string]record{},
+	}
+}
+
+func (*module) Name() string { return "twitch" }
+
+func (m *module) Init(_ *bot.Router, d bot.Deps) error {
+	m.d = d
+	if !d.Cfg.TwitchEnabled() {
+		d.Log.Warn("Twitch credentials are not set; go-live alerts are off")
+		return nil
+	}
+	m.subs = subscriptions(d)
+	if len(m.subs) == 0 {
+		return nil
+	}
+	if m.store == nil {
+		if d.DB == nil {
+			return errors.New("twitch alerts need a database")
+		}
+		m.store = sqlStore{d.DB}
+	}
+	for _, s := range m.subs {
+		m.logins = append(m.logins, s.Login)
+	}
+	slices.Sort(m.logins)
+	m.logins = slices.Compact(m.logins)
+	m.helix = newHelix(d.Cfg.TwitchClientID, d.Cfg.TwitchClientSecret,
+		&http.Client{Timeout: requestTimeout}, m.tokenURL, m.apiURL, d.Now)
+	return nil
+}
+
+// subscriptions reads the usable subscriptions of every allowed guild.
+func subscriptions(d bot.Deps) []subscription {
+	var subs []subscription
+	seen := map[[2]string]bool{}
+	for _, guildID := range d.Guilds.IDs() {
+		if !d.Cfg.GuildAllowed(guildID) {
+			continue
+		}
+		var cfg struct {
+			Subscriptions []subscription `json:"subscriptions"`
+		}
+		ok, err := d.Guilds.Section(guildID, "twitch", &cfg)
+		if err != nil {
+			d.Log.Error("guild config", "error", err)
+		}
+		if !ok {
+			continue
+		}
+		for _, s := range cfg.Subscriptions {
+			s.guildID = guildID
+			s.Login = strings.ToLower(s.Login)
+			if s.Style == "" {
+				s.Style = styleFull
+			}
+			var problem string
+			switch {
+			case !validLogin.MatchString(s.Login):
+				problem = "login is not a Twitch login"
+			case s.ChannelID == "":
+				problem = "channel_id is missing"
+			case s.Style != styleFull && s.Style != styleCompact:
+				problem = "style must be full or compact"
+			case seen[[2]string{guildID, s.Login}]:
+				problem = "login is listed twice"
+			}
+			if problem != "" {
+				d.Log.Error("skipping Twitch subscription", "guild", guildID, "login", s.Login, "reason", problem)
+				continue
+			}
+			seen[[2]string{guildID, s.Login}] = true
+			subs = append(subs, s)
+		}
+	}
+	return subs
+}
+
+// Run polls at once and then on every interval.
+func (m *module) Run(ctx context.Context) error {
+	if m.helix == nil {
+		return nil
+	}
+	ticker := time.NewTicker(m.interval)
+	defer ticker.Stop()
+	for {
+		m.poll(ctx)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *module) poll(ctx context.Context) {
+	if len(m.logins) == 0 {
+		return
+	}
+	live, err := m.helix.streams(ctx, m.logins)
+	if err != nil {
+		// Nothing is known, so no state changes.
+		if ctx.Err() == nil {
+			m.d.Log.Warn("poll Twitch", "error", err)
+		}
+		return
+	}
+	for _, sub := range m.subs {
+		if ctx.Err() != nil {
+			return
+		}
+		u, err := m.helix.user(ctx, sub.Login)
+		if err != nil {
+			m.d.Log.Warn("look up Twitch user", "login", sub.Login, "error", err)
+			continue
+		}
+		s, isLive := live[sub.Login]
+		m.update(ctx, sub, u, s, isLive)
+	}
+}
+
+// update moves one subscription to what this poll saw, posting when a stream
+// not yet announced appears.
+func (m *module) update(ctx context.Context, sub subscription, u user, s stream, isLive bool) {
+	log := m.d.Log.With("guild", sub.guildID, "login", sub.Login)
+	key := [2]string{sub.guildID, u.ID}
+	prev, dirty := m.unsaved[key]
+	if !dirty {
+		var err error
+		if prev, err = m.store.Get(ctx, sub.guildID, u.ID); err != nil {
+			log.Error("stream state", "error", err)
+			return
+		}
+	}
+
+	next := prev
+	switch {
+	case !isLive:
+		next.Live = false
+	case s.ID == prev.StreamID:
+		next.Live, next.Login = true, sub.Login
+	default:
+		msg, err := m.post(ctx, sub, u, s)
+		if err != nil {
+			log.Error("post go-live alert", "channel", sub.ChannelID, "error", err)
+			return
+		}
+		log.Info("posted go-live alert", "stream", s.ID, "channel", sub.ChannelID)
+		next = record{
+			BroadcasterID: u.ID,
+			Login:         sub.Login,
+			Live:          true,
+			StreamID:      s.ID,
+			ChannelID:     sub.ChannelID,
+			MessageID:     msg.ID,
+			StartedAt:     s.StartedAt,
+		}
+	}
+	if next == prev && !dirty {
+		return
+	}
+
+	// Shutdown must not lose the record of a post already made.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+	defer cancel()
+	if err := m.store.Save(saveCtx, sub.guildID, next); err != nil {
+		m.unsaved[key] = next
+		log.Error("stream state", "error", err)
+		return
+	}
+	delete(m.unsaved, key)
+}
+
+func (m *module) post(ctx context.Context, sub subscription, u user, s stream) (*discordgo.Message, error) {
+	// A send abandoned at shutdown may still arrive, and would then be posted
+	// again on the next boot.
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+	defer cancel()
+	return m.d.Discord.ChannelMessageSendComplex(sub.ChannelID, alert(sub, s, u, m.d.Now()), discordgo.WithContext(sendCtx))
+}

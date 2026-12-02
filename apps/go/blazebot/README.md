@@ -2,7 +2,7 @@
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
 is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`,
-welcome messages with auto-roles, and XP levels.
+welcome messages with auto-roles, XP levels, and Twitch go-live alerts.
 
 ## Configuration
 
@@ -138,6 +138,31 @@ it first creates any missing schema. Source and target differ when rehearsing in
 - After a real run it fetches the leaderboard again and lists every row that differs, exiting non-zero if any does.
 - **Then restart the bot** (`kubectl rollout restart -n <namespace> deploy/<deployment>`). Tier roles for imported XP
   are granted by the backfill that runs at start, not by the import.
+
+### `twitch`: go-live alerts
+
+Needs both Twitch credentials; without them the module logs one warning and stays off. Channels are polled every minute
+and each stream is announced once per guild, including across restarts. State follows the Twitch account, not its name;
+after a rename, update `login`.
+
+```json
+"twitch": {
+  "subscriptions": [
+    { "login": "dotablaze", "channel_id": "222222222222222222", "ping_role_id": "333333333333333333", "style": "full" },
+    { "login": "imnoura", "channel_id": "444444444444444444", "style": "compact" }
+  ]
+}
+```
+
+| Key            | Purpose                                                                                |
+| -------------- | -------------------------------------------------------------------------------------- |
+| `login`        | Twitch login, once per guild                                                           |
+| `channel_id`   | Where the alert is posted                                                              |
+| `ping_role_id` | Optional role the `full` alert mentions                                                |
+| `style`        | `full` (default): text, embed and Watch Stream button. `compact`: three lines, no ping |
+
+The bot needs View Channel, Send Messages and Embed Links there, and permission to mention the ping role (a mentionable
+role, or Mention Everyone).
 
 ## Running locally
 
