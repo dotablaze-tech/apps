@@ -134,8 +134,8 @@ BLAZEBOT_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./libs/go/blazebot/s
 
 Run [`tools/seed-vault.sh`](tools/seed-vault.sh) in your own terminal, not through an agent. It checks the Discord token
 and Twitch credentials, writes `discord_bot_token`, `twitch_client_id` and `twitch_client_secret` to
-`kv/dotablaze-tech-blazebot`, and prints the invite URL. `SKIP_TWITCH=1` leaves Twitch alone and `TEST_GUILD_ID=<id>`
-locks the invite to one server.
+`kv/dotablaze-tech-blazebot`, and prints the invite URL. `TWITCH_CLIENT_ID=<id>` presets the client ID on a first run,
+`SKIP_TWITCH=1` leaves Twitch alone and `TEST_GUILD_ID=<id>` locks the invite to one server.
 
 ## Commands
 
