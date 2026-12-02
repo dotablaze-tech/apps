@@ -95,6 +95,14 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 		return err
 	}
 	bot.On(router, health.OnReady)
+	// discordgo's State only knows members it has seen, so GuildMemberUpdate
+	// would carry no BeforeUpdate for offline members in large guilds. Asking
+	// for the full member list once per guild fills the cache.
+	bot.On(router, func(_ context.Context, g *discordgo.GuildCreate) {
+		if err := sess.RequestGuildMembers(g.ID, "", 0, "", false); err != nil {
+			log.Warn("request guild members", "guild", g.ID, "error", err)
+		}
+	})
 	sess.AddHandler(router.Handler(ctx))
 
 	if err := sess.Open(); err != nil {
@@ -104,6 +112,8 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 		if err := sess.Close(); err != nil {
 			log.Error("close discord session", "error", err)
 		}
+		// Handlers still running would write to a closed database.
+		router.Wait()
 	}()
 
 	appID, err := applicationID(sess.State)

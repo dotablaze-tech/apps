@@ -242,3 +242,14 @@ func TestIntents(t *testing.T) {
 		t.Errorf("unexpected extra intents: %d", bot.Intents)
 	}
 }
+
+func TestDispatchDropsGuildlessInteractions(t *testing.T) {
+	r := bot.NewRouter(config.App{}, slog.New(slog.DiscardHandler))
+	var ran bool
+	r.Command(&discordgo.ApplicationCommand{Name: "x"}, func(context.Context, *discordgo.InteractionCreate) { ran = true })
+	r.Dispatch(context.Background(), command("", "x", discordgo.InteractionApplicationCommand))
+	r.Wait()
+	if ran {
+		t.Fatal("a DM interaction reached the command")
+	}
+}
