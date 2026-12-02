@@ -22,12 +22,14 @@ import (
 	"libs/go/blazebot/config"
 	"libs/go/blazebot/ping"
 	"libs/go/blazebot/store"
+	"libs/go/blazebot/welcome"
 )
 
 // modules lists the bot's features; a new feature is added here.
 func modules() []bot.Module {
 	return []bot.Module{
 		ping.New(),
+		welcome.New(),
 	}
 }
 
