@@ -120,9 +120,10 @@ Add `libs/go/blazebot/store/migrations/NNNN_name.sql`. Files run once each on bo
 transaction, tracked in `blazebot.schema_migrations`. Tables live in the `blazebot` schema (the connection's
 `search_path`).
 
-Numbers are assigned up front so parallel work never collides: `0001_core` (scaffold), `0002_audit`, `0003_levels`,
-`0004_twitch`, `0005_welcome`. A lower number can therefore run after a higher one, so depend only on `0001` and your own
-feature's files. Never edit a file that has shipped.
+`0001_core` to `0005_welcome` ship the whole first-release schema: audit's message cache, member XP and the MEE6
+import snapshot, Twitch stream state and the welcome record. A schema change is a migration review on its own, so the
+feature modules build on these tables rather than adding files. A lower number can run after a higher one, so a new
+file may depend only on files already released. Never edit a file that has shipped.
 
 The real-database test is skipped unless pointed at a throwaway database; it **drops the `blazebot` schema**:
 
