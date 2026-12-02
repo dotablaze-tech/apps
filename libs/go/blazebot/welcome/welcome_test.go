@@ -3,6 +3,7 @@ package welcome_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -500,4 +501,48 @@ func TestEventsWithoutAGuildAreIgnored(t *testing.T) {
 	if len(f.Discord.Calls) != 0 {
 		t.Fatalf("calls %+v", f.Discord.Calls)
 	}
+}
+
+// Members who joined long ago and lack the role predate auto-roles or had it
+// removed on purpose; a restart must not hand it to them.
+func TestCatchUpSkipsLongStandingMembers(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	old := f.member("5")
+	old.JoinedAt = f.Now().Add(-welcome.CatchUpWindow - time.Minute)
+	unknown := f.member("6")
+	unknown.JoinedAt = time.Time{}
+	recent := f.member("7")
+	recent.JoinedAt = f.Now().Add(-time.Hour)
+
+	f.Send(guildCreate(old, unknown, recent))
+	wantGrants(t, f, "7:20", "7:21")
+}
+
+// A role Discord will never let the bot add must not keep the grant open, or
+// every later update would re-add the other roles a moderator removed.
+func TestPermanentRoleFailureIsRecorded(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.Discord.Errs = map[string]error{"GuildMemberRoleAdd": &discordgo.RESTError{
+		Response: &http.Response{StatusCode: http.StatusForbidden},
+	}}
+	m := f.member("5")
+	f.join(m)
+	f.Discord.Errs = nil
+	f.Discord.Reset()
+
+	f.update(f.member("5"))
+	if got := f.grants(); len(got) != 0 {
+		t.Fatalf("update re-tried a permanently refused grant: %v", got)
+	}
+}
+
+func TestTransientRoleFailureIsRetried(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.Discord.Errs = map[string]error{"GuildMemberRoleAdd": errors.New("connection reset")}
+	f.join(f.member("5"))
+	f.Discord.Errs = nil
+	f.Discord.Reset()
+
+	f.update(f.member("5"))
+	wantGrants(t, f, "5:20", "5:21")
 }

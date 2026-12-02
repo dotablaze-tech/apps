@@ -66,9 +66,12 @@ The section names and fields above are illustrative: each module defines and dec
 | `server_name`   | Used for `{server}` only when the guild name is not cached                         |
 
 - Bots are skipped. A member who leaves and rejoins is welcomed and granted again.
-- As the guild's member list loads, every non-pending member without a recorded grant gets any missing auto-role, up to
-  100 per guild load. **The first boot in an existing server therefore backfills members who joined before the bot.**
-  After that, a role a moderator removes stays removed. Joins the bot was offline for get no welcome message.
+- As the guild's member list loads, non-pending members who joined in the last 7 days and have no recorded grant get
+  any missing auto-role, up to 100 per guild load, so joins during downtime are not missed. Older members are never
+  changed. After a grant, a role a moderator removes stays removed. Joins the bot was offline for get no welcome
+  message.
+- A role Discord refuses for good (above the bot's role, or deleted) is logged and the grant recorded; network and
+  server errors are retried on the member's next update or the next restart.
 - The bot needs Manage Roles, with its own role above every auto-role.
 - Outside `MODE=production`, `/simulate-join` (Manage Server) forgets your record and runs the join again for you.
 

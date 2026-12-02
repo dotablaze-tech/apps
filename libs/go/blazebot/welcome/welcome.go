@@ -24,6 +24,11 @@ import (
 // The rest are picked up by a later one.
 const CatchUpLimit = 100
 
+// CatchUpWindow bounds catch-up to recent joins. Older members without the
+// role either predate auto-roles or had it removed by a moderator, and
+// neither should be changed by a bot restart.
+const CatchUpWindow = 7 * 24 * time.Hour
+
 const defaultTemplate = "Hey {user}, welcome to {server}!"
 
 type guildConfig struct {
@@ -237,8 +242,11 @@ type grantResult struct {
 	added, had, failed []string
 }
 
-// grant adds the auto-roles m lacks, once per membership. A failure leaves the
-// grant unrecorded so a later update or restart retries it.
+// grant adds the auto-roles m lacks, once per membership. A transient failure
+// leaves the grant unrecorded so a later update or restart retries it. A
+// permanent one (the role is above the bot's, or gone) is recorded anyway:
+// retrying cannot succeed and would keep re-adding the other roles, undoing a
+// moderator who removed them.
 func (w *module) grant(ctx context.Context, cfg guildConfig, m discordgo.Member) (res grantResult) {
 	if len(cfg.AutoRoleIDs) == 0 {
 		return res
@@ -255,19 +263,34 @@ func (w *module) grant(ctx context.Context, cfg guildConfig, m discordgo.Member)
 	}
 	missing, had := missingRoles(cfg, m)
 	res.had = had
+	retry := false
 	for _, role := range missing {
 		if err := w.d.Discord.GuildMemberRoleAdd(m.GuildID, m.User.ID, role, discordgo.WithContext(ctx)); err != nil {
 			log.Error("add auto-role", "role", role, "error", err)
 			res.failed = append(res.failed, role)
+			retry = retry || !permanent(err)
 			continue
 		}
 		log.Info("added auto-role", "role", role)
 		res.added = append(res.added, role)
 	}
-	if len(res.failed) == 0 {
+	if !retry {
 		w.markGranted(ctx, m)
 	}
 	return res
+}
+
+// permanent reports whether Discord refused for a reason a retry cannot fix.
+func permanent(err error) bool {
+	var rest *discordgo.RESTError
+	if !errors.As(err, &rest) || rest.Response == nil {
+		return false
+	}
+	switch rest.Response.StatusCode {
+	case 400, 403, 404:
+		return true
+	}
+	return false
 }
 
 func (w *module) markGranted(ctx context.Context, m discordgo.Member) {
@@ -330,6 +353,9 @@ func (w *module) catchUp(ctx context.Context, guildID string, members []discordg
 			return
 		}
 		if !human(&m) || m.Pending {
+			continue
+		}
+		if m.JoinedAt.IsZero() || w.d.Now().Sub(m.JoinedAt) > CatchUpWindow {
 			continue
 		}
 		record, _, err := w.store.Get(ctx, m.GuildID, m.User.ID)
