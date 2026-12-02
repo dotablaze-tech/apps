@@ -2,6 +2,18 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.2](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.1...go-meowbot-feature-handler-1.0.2) (2026-12-02)
+
+### Dependency Updates
+
+* `go-meowbot-feature-state` updated to version `1.0.1`
+
+### Bug Fixes
+
+* **meowbot:** do not cache a streak that failed to load ([d1bcddf](https://github.com/dotablaze-tech/apps/commit/d1bcddfa9c38ed18b196189cacdc838e244612d7))
+* **meowbot:** guard each guild's streak against concurrent events ([b67bc95](https://github.com/dotablaze-tech/apps/commit/b67bc95ca764cc150d0f03623a2c72b1aa6dafab))
+* **meowbot:** persist streak resets ([5884feb](https://github.com/dotablaze-tech/apps/commit/5884feb95e1bc36025d6cf6107c12056785bc8c4))
+
 ## [1.0.1](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.0...go-meowbot-feature-handler-1.0.1) (2026-11-11)
 
 ### Bug Fixes
