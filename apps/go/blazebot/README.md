@@ -1,26 +1,27 @@
 # Blazebot
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
-is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`.
+is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping` and
+welcome messages with auto-roles.
 
 ## Configuration
 
-| Env                    | Purpose                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------- |
-| `DISCORD_BOT_TOKEN`    | Required                                                                         |
-| `MODE`                 | `production` (default), `non` or `local`                                         |
-| `WHITELISTED_GUILDS`   | Comma-separated guild IDs. Enforced whenever set; required outside `production`  |
-| `DATABASE_URL`         | A `postgres://` DSN. Any other form (such as `jdbc:`) is ignored                 |
-| `DATABASE_HOST`        | With the next four, used instead (TLS required) when there is no `postgres://`   |
-| `DATABASE_PORT`        | Default `5432`                                                                   |
-| `DATABASE_NAME`        |                                                                                  |
-| `DATABASE_USER`        |                                                                                  |
-| `DATABASE_PASSWORD`    |                                                                                  |
-| `GUILD_CONFIG_FILE`    | Default `/etc/blazebot/guilds.json`; only the default path may be missing        |
-| `TWITCH_CLIENT_ID`     | Optional. Twitch features are off unless both Twitch values are non-empty        |
-| `TWITCH_CLIENT_SECRET` | Optional                                                                         |
-| `API_PORT`             | Probe port, default `8080`                                                       |
-| `DEBUG`                | `true` for debug logs                                                            |
+| Env                    | Purpose                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `DISCORD_BOT_TOKEN`    | Required                                                                        |
+| `MODE`                 | `production` (default), `non` or `local`                                        |
+| `WHITELISTED_GUILDS`   | Comma-separated guild IDs. Enforced whenever set; required outside `production` |
+| `DATABASE_URL`         | A `postgres://` DSN. Any other form (such as `jdbc:`) is ignored                |
+| `DATABASE_HOST`        | With the next four, used instead (TLS required) when there is no `postgres://`  |
+| `DATABASE_PORT`        | Default `5432`                                                                  |
+| `DATABASE_NAME`        |                                                                                 |
+| `DATABASE_USER`        |                                                                                 |
+| `DATABASE_PASSWORD`    |                                                                                 |
+| `GUILD_CONFIG_FILE`    | Default `/etc/blazebot/guilds.json`; only the default path may be missing       |
+| `TWITCH_CLIENT_ID`     | Optional. Twitch features are off unless both Twitch values are non-empty       |
+| `TWITCH_CLIENT_SECRET` | Optional                                                                        |
+| `API_PORT`             | Probe port, default `8080`                                                      |
+| `DEBUG`                | `true` for debug logs                                                           |
 
 With no `WHITELISTED_GUILDS` (production only) the bot serves every guild it is in and registers commands globally.
 Otherwise it ignores events from other guilds and registers commands per listed guild.
@@ -37,7 +38,7 @@ role ID is a **string**.
   "guilds": {
     "111111111111111111": {
       "audit": { "channel_id": "222222222222222222" },
-      "welcome": { "role_id": "333333333333333333" }
+      "welcome": { "channel_id": "333333333333333333" }
     }
   }
 }
@@ -45,6 +46,31 @@ role ID is a **string**.
 
 The section names and fields above are illustrative: each module defines and decodes its own section, and an absent or
 `null` section means the module is off for that guild.
+
+### `welcome`
+
+```json
+"welcome": {
+  "channel_id": "1577610160975642777",
+  "template": "Hey {user}, welcome to **{server}**!",
+  "auto_role_ids": ["1577610507244933120"],
+  "server_name": "Blazebot Test (non)"
+}
+```
+
+| Key             | Meaning                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `channel_id`    | Where new members are welcomed, as they join. Omit for no message                  |
+| `template`      | `{user}` mentions the member, `{server}` is the guild name. Has a default          |
+| `auto_role_ids` | Roles given once the member is past rules screening. Other roles are never touched |
+| `server_name`   | Used for `{server}` only when the guild name is not cached                         |
+
+- Bots are skipped. A member who leaves and rejoins is welcomed and granted again.
+- As the guild's member list loads, every non-pending member without a recorded grant gets any missing auto-role, up to
+  100 per guild load. **The first boot in an existing server therefore backfills members who joined before the bot.**
+  After that, a role a moderator removes stays removed. Joins the bot was offline for get no welcome message.
+- The bot needs Manage Roles, with its own role above every auto-role.
+- Outside `MODE=production`, `/simulate-join` (Manage Server) forgets your record and runs the join again for you.
 
 ## Running locally
 
