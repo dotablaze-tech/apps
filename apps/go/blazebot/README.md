@@ -128,7 +128,7 @@ file may depend only on files already released. Never edit a file that has shipp
 The real-database test is skipped unless pointed at a throwaway database; it **drops the `blazebot` schema**:
 
 ```bash
-BLAZEBOT_TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 ./libs/go/blazebot/store/
+BLAZEBOT_TEST_DATABASE_URL="postgres://postgres:x@127.0.0.1:55432/postgres?sslmode=disable" BLAZEBOT_TEST_DATABASE_THROWAWAY=1 go test -count=1 ./libs/go/blazebot/store/
 ```
 
 ## Seeding secrets
