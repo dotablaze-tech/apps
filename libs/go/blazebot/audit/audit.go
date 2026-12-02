@@ -5,8 +5,10 @@ package audit
 import (
 	"context"
 	"errors"
+	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -21,6 +23,8 @@ const (
 	purgeEvery       = time.Hour
 	// callTimeout bounds work that happens after the event's context is gone.
 	callTimeout = 10 * time.Second
+	// drainTimeout bounds posting what is left at shutdown.
+	drainTimeout = 5 * time.Second
 )
 
 type settings struct {
@@ -31,7 +35,14 @@ type settings struct {
 
 type guild struct {
 	settings
-	queue chan *discordgo.MessageEmbed
+	queue chan logEntry
+}
+
+// logEntry is one post waiting to be sent.
+type logEntry struct {
+	embed *discordgo.MessageEmbed
+	// forget lists cached messages to delete once the post has succeeded.
+	forget []string
 }
 
 type module struct {
@@ -48,6 +59,13 @@ type module struct {
 
 	messages *keyLock
 	deleted  tombstones
+
+	drainTimeout time.Duration
+	// stopMu orders queueing against stopped, so every entry is either posted
+	// or counted as dropped.
+	stopMu  sync.RWMutex
+	stopped bool
+	dropped atomic.Int64
 }
 
 // New returns the audit log module.
@@ -55,7 +73,8 @@ func New() bot.Module { return newModule() }
 
 func newModule() *module {
 	return &module{
-		messages: newKeyLock(),
+		messages:     newKeyLock(),
+		drainTimeout: drainTimeout,
 		after: func(d time.Duration, fn func()) func() {
 			t := time.AfterFunc(d, fn)
 			return func() { t.Stop() }
@@ -87,7 +106,7 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 		if cfg.RetentionDays <= 0 {
 			cfg.RetentionDays = defaultRetention
 		}
-		m.guilds[id] = &guild{settings: cfg, queue: make(chan *discordgo.MessageEmbed, queueSize)}
+		m.guilds[id] = &guild{settings: cfg, queue: make(chan logEntry, queueSize)}
 	}
 	if m.store == nil && d.DB != nil {
 		m.store = sqlStore{db: d.DB}
@@ -95,7 +114,7 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	if m.store == nil && len(m.guilds) > 0 {
 		return errors.New("the audit log needs a database")
 	}
-	m.audits = newCorrelator(d.Now, m.after)
+	m.audits = newCorrelator(d.Now, m.after, func(v any) { m.panicked("correlation", v) })
 
 	m.registerMembers(r)
 	m.registerRoles(r)
@@ -109,23 +128,48 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 }
 
 // send queues an embed without blocking the event handler on Discord.
-func (m *module) send(guildID string, embed *discordgo.MessageEmbed) {
+func (m *module) send(guildID string, embed *discordgo.MessageEmbed, forget ...string) {
+	m.stopMu.RLock()
+	defer m.stopMu.RUnlock()
+	if m.stopped {
+		m.d.Log.Warn("shutting down; log entry dropped", "guild", guildID)
+		return
+	}
 	select {
-	case m.guilds[guildID].queue <- embed:
+	case m.guilds[guildID].queue <- logEntry{embed: embed, forget: forget}:
 	default:
 		m.d.Log.Warn("log queue full; entry dropped", "guild", guildID)
 	}
 }
 
-func (m *module) post(ctx context.Context, channelID string, embed *discordgo.MessageEmbed) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+func (m *module) panicked(where string, v any) {
+	m.d.Log.Error("panic", "in", where, "panic", v, "stack", string(debug.Stack()))
+}
+
+// deliver posts one entry. The cached messages it reports are kept until the
+// post succeeds, so a failure does not lose the only copy.
+func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.panicked("sender", v)
+		}
+	}()
+	postCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	_, err := m.d.Discord.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{embed},
+		Embeds:          []*discordgo.MessageEmbed{e.embed},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}, discordgo.WithContext(ctx))
+	}, discordgo.WithContext(postCtx))
 	if err != nil {
+		// A done ctx means the shutdown deadline cut the post off.
+		if ctx.Err() != nil {
+			m.dropped.Add(1)
+		}
 		m.d.Log.Error("post log entry", "channel", channelID, "error", err)
+		return
+	}
+	if len(e.forget) > 0 {
+		m.forget(ctx, e.forget...)
 	}
 }
 
@@ -139,8 +183,8 @@ func (m *module) drain(ctx context.Context) {
 func (m *module) drainGuild(ctx context.Context, g *guild) {
 	for ctx.Err() == nil {
 		select {
-		case embed := <-g.queue:
-			m.post(ctx, g.ChannelID, embed)
+		case e := <-g.queue:
+			m.deliver(ctx, g.ChannelID, e)
 		default:
 			return
 		}
@@ -148,25 +192,25 @@ func (m *module) drainGuild(ctx context.Context, g *guild) {
 }
 
 // Run sends each guild's queue in order and purges expired messages. On
-// shutdown it posts what is still held or queued.
+// shutdown it posts what is held or queued, for at most drainTimeout, and
+// nothing it started is still running once it returns.
 func (m *module) Run(ctx context.Context) error {
 	if m.store == nil {
 		return nil
 	}
 	// A post in flight must survive ctx being cancelled.
-	sendCtx := context.WithoutCancel(ctx)
+	sendCtx, abandon := context.WithCancel(context.WithoutCancel(ctx))
+	defer abandon()
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for _, g := range m.guilds {
 		wg.Go(func() {
 			for {
 				select {
-				case embed := <-g.queue:
-					m.post(sendCtx, g.ChannelID, embed)
+				case e := <-g.queue:
+					m.deliver(sendCtx, g.ChannelID, e)
 				case <-stop:
-					final, cancel := context.WithTimeout(sendCtx, callTimeout)
-					defer cancel()
-					m.drainGuild(final, g)
+					m.drainGuild(sendCtx, g)
 					return
 				}
 			}
@@ -182,10 +226,30 @@ func (m *module) Run(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
-	m.audits.flush()
+
+	// The gateway is still open here: events handled from now on are not held
+	// for an audit entry.
+	m.audits.close()
+	deadline := time.AfterFunc(m.drainTimeout, abandon)
+	defer deadline.Stop()
 	close(stop)
 	wg.Wait()
+	m.stop()
 	return nil
+}
+
+// stop refuses further entries and reports how many were never posted.
+func (m *module) stop() {
+	m.stopMu.Lock()
+	defer m.stopMu.Unlock()
+	m.stopped = true
+	n := m.dropped.Load()
+	for _, g := range m.guilds {
+		n += int64(len(g.queue))
+	}
+	if n > 0 {
+		m.d.Log.Warn("log entries dropped at shutdown", "count", n)
+	}
 }
 
 func (m *module) purge(ctx context.Context) {

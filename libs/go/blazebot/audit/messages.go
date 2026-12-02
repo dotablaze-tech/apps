@@ -73,7 +73,15 @@ func cached(msg *discordgo.Message) Message {
 	return out
 }
 
+// storeContext lets a handler finish its store calls during shutdown, when the
+// event's context is already cancelled.
+func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+}
+
 func (m *module) save(ctx context.Context, msg Message) {
+	ctx, cancel := storeContext(ctx)
+	defer cancel()
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = m.d.Now()
 	}
@@ -83,6 +91,8 @@ func (m *module) save(ctx context.Context, msg Message) {
 }
 
 func (m *module) lookup(ctx context.Context, id string) (Message, bool) {
+	ctx, cancel := storeContext(ctx)
+	defer cancel()
 	msg, ok, err := m.store.Get(ctx, id)
 	if err != nil {
 		m.d.Log.Error("read cached message", "message", id, "error", err)
@@ -91,9 +101,8 @@ func (m *module) lookup(ctx context.Context, id string) (Message, bool) {
 	return msg, ok
 }
 
-// forget runs from a timer, after the event's context may have ended.
 func (m *module) forget(ctx context.Context, ids ...string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+	ctx, cancel := storeContext(ctx)
 	defer cancel()
 	if err := m.store.Delete(ctx, ids...); err != nil {
 		m.d.Log.Error("drop cached messages", "error", err)
@@ -245,13 +254,12 @@ func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) 
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description = truncate(fmt.Sprintf("**Message sent by %s deleted in %s**%s\n%s",
 				mention(old.AuthorID), channelMention(channelID), by(entry), old.Content), maxDescription)
-			m.send(guildID, embed)
-			m.forget(ctx, id)
+			m.send(guildID, embed, id)
 		},
 	})
 }
 
-func (m *module) messageDeleteBulk(ctx context.Context, e *discordgo.MessageDeleteBulk) {
+func (m *module) messageDeleteBulk(_ context.Context, e *discordgo.MessageDeleteBulk) {
 	if !m.watched(e.GuildID, e.ChannelID) {
 		return
 	}
@@ -266,8 +274,7 @@ func (m *module) messageDeleteBulk(ctx context.Context, e *discordgo.MessageDele
 	m.audits.await(auditKey{guildID, discordgo.AuditLogActionMessageBulkDelete, e.ChannelID}, &waiter{
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description = count + by(entry)
-			m.send(guildID, embed)
-			m.forget(ctx, ids...)
+			m.send(guildID, embed, ids...)
 		},
 	})
 }
