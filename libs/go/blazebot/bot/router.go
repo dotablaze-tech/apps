@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"runtime/debug"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -29,6 +30,7 @@ type Router struct {
 	handlers map[reflect.Type][]handler
 	commands []*discordgo.ApplicationCommand
 	byName   map[string]func(context.Context, *discordgo.InteractionCreate)
+	inflight sync.WaitGroup
 }
 
 // NewRouter returns a Router enforcing cfg.WhitelistedGuilds.
@@ -82,6 +84,8 @@ func (r *Router) Handler(ctx context.Context) func(*discordgo.Session, interface
 // Ready and the state cache still list every guild the bot is in, so code
 // iterating them must check config.App.GuildAllowed itself.
 func (r *Router) Dispatch(ctx context.Context, event any) {
+	r.inflight.Add(1)
+	defer r.inflight.Done()
 	// discordgo also emits every payload as a raw *Event, which has no guild
 	// ID to filter on and would carry disallowed guilds past the allowlist.
 	if _, raw := event.(*discordgo.Event); raw {
@@ -93,6 +97,11 @@ func (r *Router) Dispatch(ctx context.Context, event any) {
 	}
 	// The command goes first because of its response deadline.
 	if i, ok := event.(*discordgo.InteractionCreate); ok {
+		// Commands are guild-only features; a DM or user-install interaction
+		// has no guild to check against the allowlist.
+		if i.Interaction == nil || i.GuildID == "" {
+			return
+		}
 		r.safe(event, func() { r.runCommand(ctx, i) })
 	}
 	for _, h := range r.handlers[reflect.TypeOf(event)] {
@@ -125,6 +134,10 @@ func (r *Router) safe(event any, fn func()) {
 	}()
 	fn()
 }
+
+// Wait blocks until every Dispatch in progress has returned. Call it after
+// the gateway is closed, before closing what handlers use (the database).
+func (r *Router) Wait() { r.inflight.Wait() }
 
 // RegisterCommands overwrites the application's commands with the registered
 // ones: per guild when an allowlist is set, which takes effect at once,
