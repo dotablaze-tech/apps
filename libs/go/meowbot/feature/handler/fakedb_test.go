@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,12 @@ import (
 )
 
 const testChannel = "meow-channel"
+
+var guildSeq atomic.Int64
+
+// newGuildID keeps tests apart in the state cache, which lives as long as the
+// test process.
+func newGuildID() string { return fmt.Sprintf("guild-%d", guildSeq.Add(1)) }
 
 type streakRow struct {
 	count      int64

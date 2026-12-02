@@ -68,18 +68,18 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 
 // loadStreak answers the interaction itself when the streak can't be read, so
 // the user never sees made-up zeroes.
-func loadStreak(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, commandName string) (*state.GuildState, bool) {
-	gs, err := state.GetOrCreate(ctx, i.GuildID)
+func loadStreak(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, commandName string) (state.GuildState, bool) {
+	gs, err := state.Get(ctx, i.GuildID)
 	if err != nil {
 		util.Cfg.Logger.Error("❌ Failed to load guild streak", "guildID", i.GuildID, "error", err)
 		embed := formatSimpleEmbed("❌ Failed to Fetch Streak", "Couldn't fetch this server's streak. Try again later.", 0xED4245)
 		sendResponseEmbed(s, i, embed, i.GuildID, commandName)
-		return nil, false
+		return state.GuildState{}, false
 	}
 	return gs, true
 }
 
-func handleCount(s *discordgo.Session, i *discordgo.InteractionCreate, gs *state.GuildState) {
+func handleCount(s *discordgo.Session, i *discordgo.InteractionCreate, gs state.GuildState) {
 	title := "📈 Meow Count"
 	desc := fmt.Sprintf("Current meow count: **%d**", gs.MeowCount)
 
@@ -87,7 +87,7 @@ func handleCount(s *discordgo.Session, i *discordgo.InteractionCreate, gs *state
 	sendResponseEmbed(s, i, embed, i.GuildID, "count")
 }
 
-func handleHighscore(s *discordgo.Session, i *discordgo.InteractionCreate, gs *state.GuildState) {
+func handleHighscore(s *discordgo.Session, i *discordgo.InteractionCreate, gs state.GuildState) {
 	title := "🏆 High Score"
 	desc := "😿 No high score yet!"
 	if gs.HighScore > 0 {
