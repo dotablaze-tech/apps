@@ -71,6 +71,9 @@ type fakeStore struct {
 func (s *fakeStore) Save(_ context.Context, m Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if old, ok := s.rows[m.ID]; ok && old.EditedAt != nil && (m.EditedAt == nil || m.EditedAt.Before(*old.EditedAt)) {
+		return nil
+	}
 	s.rows[m.ID] = m
 	return nil
 }

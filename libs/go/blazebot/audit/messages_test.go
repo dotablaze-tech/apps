@@ -1,8 +1,10 @@
 package audit
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -193,5 +195,92 @@ func TestLongContentIsTruncated(t *testing.T) {
 	d := h.post().Description
 	if utf8.RuneCountInString(d) != 4096 || !strings.HasSuffix(d, "…") {
 		t.Fatalf("description %d runes", utf8.RuneCountInString(d))
+	}
+}
+
+func TestLateCreateDoesNotOverwriteAnEdit(t *testing.T) {
+	h := newHarness(t)
+	h.edit("10", "hello")
+	h.send("10", "helo")
+	if got := h.store.rows["10"].Content; got != "hello" {
+		t.Fatalf("content %q", got)
+	}
+}
+
+func TestOlderEditHandledLateIsSkipped(t *testing.T) {
+	h := newHarness(t)
+	h.send("10", "one")
+	older := h.message("10", chat, "two", user())
+	then := h.gw.Now()
+	older.EditedTimestamp = &then
+	h.gw.Advance(time.Second)
+	h.edit("10", "three")
+	h.gw.Send(&discordgo.MessageUpdate{Message: older})
+	if e := h.post(); field(e, "After") != "three" {
+		t.Fatalf("got %s", dump([]*discordgo.MessageEmbed{e}))
+	}
+	if got := h.store.rows["10"].Content; got != "three" {
+		t.Fatalf("content %q", got)
+	}
+}
+
+func TestDeleteOvertakingItsCreateLeavesNothingCached(t *testing.T) {
+	h := newHarness(t)
+	h.remove("10", chat)
+	h.send("10", "gone")
+	if got := h.store.ids(); len(got) != 0 {
+		t.Fatalf("cached %q", got)
+	}
+}
+
+func TestBulkDeleteOvertakingACreateLeavesNothingCached(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(&discordgo.MessageDeleteBulk{GuildID: guildID, ChannelID: chat, Messages: []string{"10"}})
+	h.timers.expire()
+	h.posts()
+	h.send("10", "gone")
+	h.edit("10", "still gone")
+	if got := h.store.ids(); len(got) != 0 {
+		t.Fatalf("cached %q", got)
+	}
+}
+
+// slowStore holds the first Save until released.
+type slowStore struct {
+	Store
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func (s *slowStore) Save(ctx context.Context, m Message) error {
+	s.once.Do(func() {
+		close(s.entered)
+		<-s.release
+	})
+	return s.Store.Save(ctx, m)
+}
+
+func TestHandlersForOneMessageRunOneAtATime(t *testing.T) {
+	h := newHarness(t)
+	slow := &slowStore{Store: h.store, entered: make(chan struct{}), release: make(chan struct{})}
+	h.m.store = slow
+	var wg sync.WaitGroup
+	wg.Go(func() { h.send("10", "rude") })
+	<-slow.entered
+	deleted := make(chan struct{})
+	wg.Go(func() {
+		defer close(deleted)
+		h.remove("10", chat)
+	})
+	select {
+	case <-deleted:
+		t.Error("the delete ran while the create was still saving")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(slow.release)
+	wg.Wait()
+	h.timers.expire()
+	if d := h.post().Description; !strings.HasSuffix(d, "\nrude") {
+		t.Fatalf("got %q", d)
 	}
 }
