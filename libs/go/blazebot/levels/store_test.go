@@ -2,6 +2,7 @@ package levels_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -159,7 +160,7 @@ func TestSQLImportIsIdempotentAndKeepsTheCooldown(t *testing.T) {
 		{UserID: "2", Username: "bob", XP: 200, Messages: 10},
 	}
 	for run := range 2 {
-		if err := s.Import(ctx, g, players, now.Add(time.Duration(run)*time.Second)); err != nil {
+		if err := s.Import(ctx, g, players, now.Add(time.Duration(run)*time.Second), false); err != nil {
 			t.Fatal(err)
 		}
 		got, total, err := s.Page(ctx, g, 0, 10)
@@ -175,5 +176,41 @@ func TestSQLImportIsIdempotentAndKeepsTheCooldown(t *testing.T) {
 	}
 	if got, err := s.Members(ctx, other); err != nil || len(got) != 0 {
 		t.Fatalf("another guild was written: %+v %v", got, err)
+	}
+}
+
+// The store itself refuses, for XP earned after the import compared the rows.
+func TestSQLImportRefusesToLowerAnyone(t *testing.T) {
+	s, g, _ := postgres(t)
+	ctx := context.Background()
+	if _, _, err := s.Award(ctx, g, "2", 20, time.Now(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	held := []levels.Member{{UserID: "2", XP: 20, Messages: 1}}
+	for name, lower := range map[string]levels.Player{
+		"xp":       {ID: "2", Username: "bob", XP: 19, Messages: 5},
+		"messages": {ID: "2", Username: "bob", XP: 500, Messages: 0},
+	} {
+		newcomer := levels.Player{ID: "1", Username: "alice", XP: 300, Messages: 20}
+
+		err := s.Import(ctx, g, []levels.Player{newcomer, lower}, time.Now(), false)
+
+		if !errors.Is(err, levels.ErrWouldDecrease) {
+			t.Fatalf("%s: err %v", name, err)
+		}
+		got, _, err := s.Page(ctx, g, 0, 10)
+		if err != nil || !slices.Equal(got, held) {
+			t.Fatalf("%s: something was written: %+v %v", name, got, err)
+		}
+	}
+
+	if err := s.Import(ctx, g, []levels.Player{{ID: "2", Username: "bob", XP: 19, Messages: 1}}, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if xp, err := s.XP(ctx, g, "2"); err != nil || xp != 19 {
+		t.Fatalf("xp %d %v", xp, err)
+	}
+	if xp, err := s.XP(ctx, g, "nobody"); err != nil || xp != 0 {
+		t.Fatalf("unknown member: %d %v", xp, err)
 	}
 }

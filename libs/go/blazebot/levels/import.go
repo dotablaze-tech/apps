@@ -12,9 +12,14 @@ import (
 type ImportStore interface {
 	Members(ctx context.Context, guildID string) ([]Member, error)
 	// Import records players as guildID's snapshot and sets their XP and
-	// message counts to match, all or nothing.
-	Import(ctx context.Context, guildID string, players []Player, at time.Time) error
+	// message counts to match, all or nothing. Unless allowDecrease, it fails
+	// with ErrWouldDecrease if either number would go down for anyone.
+	Import(ctx context.Context, guildID string, players []Player, at time.Time, allowDecrease bool) error
 }
+
+// ErrWouldDecrease means an import would lower a member's XP or message count,
+// typically undoing what they earned since an earlier import.
+var ErrWouldDecrease = errors.New("import would lower XP or message counts")
 
 // ImportRequest says which MEE6 leaderboard to copy into which guild. The two
 // differ when rehearsing in a test server.
@@ -22,10 +27,13 @@ type ImportRequest struct {
 	Source string
 	Target string
 	DryRun bool
+	// AllowDecrease lets MEE6 overwrite higher XP or message counts.
+	AllowDecrease bool
 }
 
 // Import copies a leaderboard into the store, writing what it changes to out.
-// MEE6 wins over any XP already held; members it does not list are left alone.
+// MEE6 wins over any XP already held, though lowering it needs AllowDecrease;
+// members it does not list are left alone.
 // After writing it fetches the leaderboard again and fails if any row differs.
 func Import(ctx context.Context, source Leaderboard, store ImportStore, req ImportRequest, now time.Time, out io.Writer) error {
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
@@ -43,7 +51,7 @@ func Import(ctx context.Context, source Leaderboard, store ImportStore, req Impo
 	}
 
 	var added, unchanged int
-	var changed []string
+	var changed, decreases []string
 	for _, p := range players {
 		m, ok := held[p.ID]
 		switch {
@@ -52,20 +60,31 @@ func Import(ctx context.Context, source Leaderboard, store ImportStore, req Impo
 		case m.XP == p.XP && m.Messages == p.Messages:
 			unchanged++
 		default:
-			changed = append(changed, fmt.Sprintf("changed %s %s: xp %d -> %d, messages %d -> %d",
-				p.ID, p.Username, m.XP, p.XP, m.Messages, p.Messages))
+			line := fmt.Sprintf("%s %s: xp %d -> %d, messages %d -> %d",
+				p.ID, p.Username, m.XP, p.XP, m.Messages, p.Messages)
+			changed = append(changed, "changed "+line)
+			if p.XP < m.XP || p.Messages < m.Messages {
+				decreases = append(decreases, "decrease "+line)
+			}
 		}
 	}
 	say("MEE6 %s -> guild %s: %d players", req.Source, req.Target, len(players))
-	say("added %d, changed %d, unchanged %d", added, len(changed), unchanged)
-	for _, line := range changed {
+	say("added %d, changed %d, unchanged %d, decreases %d", added, len(changed), unchanged, len(decreases))
+	for _, line := range append(changed, decreases...) {
 		say("%s", line)
 	}
+	refused := len(decreases) > 0 && !req.AllowDecrease
 	if req.DryRun {
+		if refused {
+			say("a real run would refuse these decreases without --allow-decrease")
+		}
 		say("dry run: nothing written")
 		return nil
 	}
-	if err := store.Import(ctx, req.Target, players, now); err != nil {
+	if refused {
+		return fmt.Errorf("%w: %d rows, nothing written; --allow-decrease overwrites them", ErrWouldDecrease, len(decreases))
+	}
+	if err := store.Import(ctx, req.Target, players, now, req.AllowDecrease); err != nil {
 		return err
 	}
 	say("imported %d players", len(players))
@@ -102,7 +121,7 @@ func verify(ctx context.Context, source Leaderboard, store ImportStore, req Impo
 		say("%s", line)
 	}
 	if len(differs) > 0 {
-		return fmt.Errorf("%d rows differ from MEE6; members chatting meanwhile can cause this, so run the import again", len(differs))
+		return fmt.Errorf("%d rows differ from MEE6; members chatting meanwhile can cause this, so check them before running again", len(differs))
 	}
 	return nil
 }
