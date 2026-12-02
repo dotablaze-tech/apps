@@ -135,3 +135,40 @@ func (s *SQLStore) Rank(ctx context.Context, guildID, userID string) (Member, in
 	}
 	return m, position, true, nil
 }
+
+// Import implements ImportStore. It leaves last_award_at alone, so importing
+// never grants an early award.
+func (s *SQLStore) Import(ctx context.Context, guildID string, players []Player, at time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("import: %w", err)
+	}
+	// A no-op once the transaction has committed.
+	defer func() { _ = tx.Rollback() }()
+	for _, p := range players {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO mee6_import (guild_id, user_id, username, xp, level, message_count, imported_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (guild_id, user_id) DO UPDATE
+			SET username = excluded.username, xp = excluded.xp, level = excluded.level,
+			    message_count = excluded.message_count, imported_at = excluded.imported_at`,
+			guildID, p.ID, p.Username, p.XP, p.Level, p.Messages, at)
+		if err != nil {
+			return fmt.Errorf("import snapshot of %s: %w", p.ID, err)
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO member_xp AS m (guild_id, user_id, xp, message_count, updated_at)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (guild_id, user_id) DO UPDATE
+			SET xp = excluded.xp, message_count = excluded.message_count, updated_at = excluded.updated_at
+			WHERE (m.xp, m.message_count) IS DISTINCT FROM (excluded.xp, excluded.message_count)`,
+			guildID, p.ID, p.XP, p.Messages, at)
+		if err != nil {
+			return fmt.Errorf("import xp of %s: %w", p.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("import: %w", err)
+	}
+	return nil
+}

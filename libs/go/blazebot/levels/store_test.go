@@ -142,3 +142,38 @@ func TestSQLRankAndPages(t *testing.T) {
 		t.Fatalf("page %v", ids)
 	}
 }
+
+func TestSQLImportIsIdempotentAndKeepsTheCooldown(t *testing.T) {
+	s, g, other := postgres(t)
+	ctx := context.Background()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	if _, _, err := s.Award(ctx, g, "1", 20, now, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	players := []levels.Player{
+		{ID: "1", Username: "alice", XP: 300, Messages: 20, Level: 2},
+		{ID: "2", Username: "bob", XP: 200, Messages: 10, Level: 1},
+	}
+	want := []levels.Member{
+		{UserID: "1", Username: "alice", XP: 300, Messages: 20},
+		{UserID: "2", Username: "bob", XP: 200, Messages: 10},
+	}
+	for run := range 2 {
+		if err := s.Import(ctx, g, players, now.Add(time.Duration(run)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		got, total, err := s.Page(ctx, g, 0, 10)
+		if err != nil || total != 2 || !slices.Equal(got, want) {
+			t.Fatalf("run %d: %d %+v %v", run, total, got, err)
+		}
+	}
+	if _, awarded, err := s.Award(ctx, g, "1", 20, now.Add(30*time.Second), time.Minute); err != nil || awarded {
+		t.Fatalf("import reset the cooldown: %v %v", awarded, err)
+	}
+	if total, awarded, err := s.Award(ctx, g, "2", 20, now, time.Minute); err != nil || !awarded || total != 220 {
+		t.Fatalf("imported member: %d %v %v", total, awarded, err)
+	}
+	if got, err := s.Members(ctx, other); err != nil || len(got) != 0 {
+		t.Fatalf("another guild was written: %+v %v", got, err)
+	}
+}
