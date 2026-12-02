@@ -25,6 +25,9 @@
     },
     "test": {
       "executor": "@nx-go/nx-go:test",
+      "options": {
+        "race": true
+      },
       "cache": true,
       "inputs": ["golang"]
     },
