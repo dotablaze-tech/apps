@@ -6,6 +6,7 @@ package twitch
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -207,8 +208,8 @@ func (m *module) update(ctx context.Context, sub subscription, u user, s stream,
 			log.Error("post go-live alert", "channel", sub.ChannelID, "error", err)
 			return
 		}
-		log.Info("posted go-live alert", "stream", s.ID, "channel", sub.ChannelID)
-		next = record{
+		// Saved before anything else: until then a crash posts this again.
+		m.save(ctx, log, sub.guildID, record{
 			BroadcasterID: u.ID,
 			Login:         sub.Login,
 			Live:          true,
@@ -216,17 +217,23 @@ func (m *module) update(ctx context.Context, sub subscription, u user, s stream,
 			ChannelID:     sub.ChannelID,
 			MessageID:     msg.ID,
 			StartedAt:     s.StartedAt,
-		}
-	}
-	if next == prev && !dirty {
+		})
+		log.Info("posted go-live alert", "stream", s.ID, "channel", sub.ChannelID)
 		return
 	}
+	if next != prev || dirty {
+		m.save(ctx, log, sub.guildID, next)
+	}
+}
 
+// save stores r, or holds it in memory for a later poll when the store fails.
+func (m *module) save(ctx context.Context, log *slog.Logger, guildID string, r record) {
 	// Shutdown must not lose the record of a post already made.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
 	defer cancel()
-	if err := m.store.Save(saveCtx, sub.guildID, next); err != nil {
-		m.unsaved[key] = next
+	key := [2]string{guildID, r.BroadcasterID}
+	if err := m.store.Save(saveCtx, guildID, r); err != nil {
+		m.unsaved[key] = r
 		log.Error("stream state", "error", err)
 		return
 	}
