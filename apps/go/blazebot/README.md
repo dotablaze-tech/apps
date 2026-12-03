@@ -66,6 +66,8 @@ The section names and fields above are illustrative: each module defines and dec
 | `server_name`   | Used for `{server}` only when the guild name is not cached                         |
 
 - Bots are skipped. A member who leaves and rejoins is welcomed and granted again.
+- The welcome carries a built-in banner image, which needs Attach Files and Embed Links in the channel; if Discord
+  refuses it, the text is posted alone.
 - As the guild's member list loads, non-pending members who joined in the last 7 days and have no recorded grant get
   any missing auto-role, up to 100 per guild load, so joins during downtime are not missed. Older members are never
   changed. After a grant, a role a moderator removes stays removed. Joins the bot was offline for get no welcome

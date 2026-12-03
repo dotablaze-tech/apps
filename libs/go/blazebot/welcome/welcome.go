@@ -7,7 +7,9 @@
 package welcome
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"slices"
 	"strings"
@@ -30,6 +32,14 @@ const CatchUpLimit = 100
 const CatchUpWindow = 7 * 24 * time.Hour
 
 const defaultTemplate = "Hey {user}, welcome to {server}!"
+
+const (
+	bannerName  = "banner-welcome.jpg"
+	bannerColor = 0x5CE1E6
+)
+
+//go:embed assets/banner-welcome.jpg
+var banner []byte
 
 type guildConfig struct {
 	// ChannelID is where the welcome is posted; empty means no welcome.
@@ -182,14 +192,7 @@ func (w *module) greet(ctx context.Context, cfg guildConfig, m discordgo.Member)
 		"{user}", "<@"+m.User.ID+">",
 		"{server}", w.serverName(cfg, m.GuildID),
 	).Replace(cfg.Template)
-	_, err = w.d.Discord.ChannelMessageSendComplex(cfg.ChannelID, &discordgo.MessageSend{
-		Content: content,
-		AllowedMentions: &discordgo.MessageAllowedMentions{
-			Parse: []discordgo.AllowedMentionType{},
-			Users: []string{m.User.ID},
-		},
-	}, discordgo.WithContext(ctx))
-	if err != nil {
+	if err := w.post(ctx, cfg.ChannelID, content, m.User.ID); err != nil {
 		log.Error("post welcome", "channel", cfg.ChannelID, "error", err)
 		if err := w.store.ReleaseWelcome(context.WithoutCancel(ctx), m.GuildID, m.User.ID); err != nil {
 			log.Error("release welcome", "error", err)
@@ -197,6 +200,32 @@ func (w *module) greet(ctx context.Context, cfg guildConfig, m discordgo.Member)
 		return greetingFailed
 	}
 	return greetingPosted
+}
+
+// post sends the welcome with the banner. A refusal, such as a missing Attach
+// Files permission, is retried as text so the art never costs the welcome. Any
+// other failure is not: the first send may have gone through.
+func (w *module) post(ctx context.Context, channelID, content, userID string) error {
+	msg := discordgo.MessageSend{
+		Content: content,
+		AllowedMentions: &discordgo.MessageAllowedMentions{
+			Parse: []discordgo.AllowedMentionType{},
+			Users: []string{userID},
+		},
+	}
+	art := msg
+	art.Embeds = []*discordgo.MessageEmbed{{
+		Color: bannerColor,
+		Image: &discordgo.MessageEmbedImage{URL: "attachment://" + bannerName},
+	}}
+	art.Files = []*discordgo.File{{Name: bannerName, ContentType: "image/jpeg", Reader: bytes.NewReader(banner)}}
+	_, err := w.d.Discord.ChannelMessageSendComplex(channelID, &art, discordgo.WithContext(ctx))
+	if err == nil || !permanent(err) {
+		return err
+	}
+	w.d.Log.Warn("post welcome without banner", "channel", channelID, "error", err)
+	_, err = w.d.Discord.ChannelMessageSendComplex(channelID, &msg, discordgo.WithContext(ctx))
+	return err
 }
 
 func (w *module) serverName(cfg guildConfig, guildID string) string {
