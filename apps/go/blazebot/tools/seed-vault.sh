@@ -70,8 +70,9 @@ else
   twitch_secret=${entered_secret:-$twitch_secret}
   [ -n "$twitch_secret" ] || die "no Twitch secret given and none stored (SKIP_TWITCH=1 skips Twitch); nothing written"
 
-  # The response holds an access token, so only the status is kept.
-  status=$(TS="$twitch_secret" jq -rn --arg ci "$twitch_id" \
+  # The response holds an access token, so only the status is kept. jq -j: a
+  # trailing newline would end up in grant_type and Twitch rejects it.
+  status=$(TS="$twitch_secret" jq -jn --arg ci "$twitch_id" \
     '"client_id=\($ci|@uri)&client_secret=\(env.TS|@uri)&grant_type=client_credentials"' |
     curl -sS -o /dev/null -w '%{http_code}' -X POST https://id.twitch.tv/oauth2/token --data-binary @-) ||
     die "could not reach Twitch; nothing written"
