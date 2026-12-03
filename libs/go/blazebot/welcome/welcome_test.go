@@ -3,6 +3,7 @@ package welcome_test
 import (
 	"context"
 	"errors"
+	"image/jpeg"
 	"net/http"
 	"reflect"
 	"slices"
@@ -545,4 +546,86 @@ func TestTransientRoleFailureIsRetried(t *testing.T) {
 
 	f.update(f.member("5"))
 	wantGrants(t, f, "5:20", "5:21")
+}
+
+func TestWelcomeCarriesTheBanner(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.join(f.member("5"))
+	f.join(f.member("6"))
+
+	posts := f.posts()
+	if len(posts) != 2 {
+		t.Fatalf("posts %d", len(posts))
+	}
+	for _, msg := range posts {
+		if len(msg.Files) != 1 || msg.Files[0].Name != "banner-welcome.jpg" || msg.Files[0].ContentType != "image/jpeg" {
+			t.Fatalf("files %+v", msg.Files)
+		}
+		want := []*discordgo.MessageEmbed{{
+			Color: 0x5CE1E6,
+			Image: &discordgo.MessageEmbedImage{URL: "attachment://banner-welcome.jpg"},
+		}}
+		if !reflect.DeepEqual(msg.Embeds, want) {
+			t.Fatalf("embeds %+v", msg.Embeds)
+		}
+		// Reading every post's file also proves each one got a fresh reader.
+		img, err := jpeg.Decode(msg.Files[0].Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size := img.Bounds().Size(); size.X != 1280 || size.Y != 720 {
+			t.Fatalf("banner is %v", size)
+		}
+	}
+}
+
+// refusesFiles is a channel where the bot may talk but not attach files.
+type refusesFiles struct{ bot.Discord }
+
+func (d refusesFiles) ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, o ...discordgo.RequestOption) (*discordgo.Message, error) {
+	msg, err := d.Discord.ChannelMessageSendComplex(channelID, data, o...)
+	if len(data.Files) > 0 {
+		return nil, &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}}
+	}
+	return msg, err
+}
+
+type withoutAttachPermission struct{ bot.Module }
+
+func (m withoutAttachPermission) Init(r *bot.Router, d bot.Deps) error {
+	d.Discord = refusesFiles{d.Discord}
+	return m.Module.Init(r, d)
+}
+
+func TestRefusedBannerStillPostsTheWelcome(t *testing.T) {
+	store := newMemStore()
+	gw := bottest.NewGatewayWith(t, bottest.Options{GuildsJSON: guilds},
+		withoutAttachPermission{welcome.New(welcome.WithStore(store))})
+	f := fixture{Gateway: gw, t: t, store: store}
+	f.join(f.member("5"))
+
+	posts := f.posts()
+	if len(posts) != 2 {
+		t.Fatalf("posts %d", len(posts))
+	}
+	plain := posts[1]
+	if len(plain.Files) != 0 || len(plain.Embeds) != 0 {
+		t.Fatalf("retry still carries the banner: %+v", plain)
+	}
+	if plain.Content != posts[0].Content || !reflect.DeepEqual(plain.AllowedMentions, posts[0].AllowedMentions) {
+		t.Fatalf("retry changed the message: %+v", plain)
+	}
+	if r, _, _ := store.Get(context.Background(), "1", "5"); r.WelcomedAt.IsZero() {
+		t.Fatal("the plain welcome was not recorded")
+	}
+}
+
+// An unknown outcome may have posted, so sending again could welcome twice.
+func TestBannerPostIsNotRetriedOnATransientFailure(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.Discord.Errs = map[string]error{"ChannelMessageSendComplex": errors.New("connection reset")}
+	f.join(f.member("5"))
+	if len(f.posts()) != 1 {
+		t.Fatalf("posts %d", len(f.posts()))
+	}
 }
