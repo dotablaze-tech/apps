@@ -144,6 +144,57 @@ func TestGoingOfflineMarksTheRowAndKeepsThePost(t *testing.T) {
 	}
 }
 
+// Editing the post is the only way the bot could lose its banner.
+func TestThePostIsNeverEdited(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.api.set(func() {
+		s := h.api.live["dotablaze"]
+		s.ViewerCount, s.GameName = 900, "VALORANT"
+		h.api.live["dotablaze"] = s
+	})
+	h.poll()
+	h.api.goOffline("dotablaze")
+	h.poll()
+
+	if len(h.gw.Discord.Calls) != 1 || h.gw.Discord.Calls[0].Method != "ChannelMessageSendComplex" {
+		t.Fatalf("calls %+v", h.gw.Discord.Calls)
+	}
+}
+
+// refusesFiles answers uploads the way Discord does without Attach Files.
+type refusesFiles struct{ bot.Discord }
+
+func (d refusesFiles) ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	msg, err := d.Discord.ChannelMessageSendComplex(channelID, data, options...)
+	if len(data.Files) > 0 {
+		return nil, &discordgo.RESTError{
+			Request:  &http.Request{},
+			Response: &http.Response{Status: "403 Forbidden", StatusCode: http.StatusForbidden},
+		}
+	}
+	return msg, err
+}
+
+func TestARefusedBannerStillPostsTheAlert(t *testing.T) {
+	h := newHarness(t)
+	h.m.d.Discord = refusesFiles{h.m.d.Discord}
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.poll()
+
+	h.wantSends(2)
+	got := h.sends()[1].Args[1].(*discordgo.MessageSend)
+	if len(got.Files) != 0 || got.Embeds[0].Image != nil || got.Embeds[0].Thumbnail == nil ||
+		!strings.Contains(got.Content, "<@&55>") || len(got.Components) != 1 {
+		t.Fatalf("send %+v", got)
+	}
+	if h.row().StreamID != "42" {
+		t.Fatalf("row %+v", h.row())
+	}
+}
+
 // The state follows the account, so renaming it mid-stream posts nothing new.
 func TestARenamedAccountKeepsItsState(t *testing.T) {
 	h := newHarness(t)

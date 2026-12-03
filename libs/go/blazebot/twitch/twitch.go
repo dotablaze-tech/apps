@@ -245,5 +245,16 @@ func (m *module) post(ctx context.Context, sub subscription, u user, s stream) (
 	// again on the next boot.
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
 	defer cancel()
-	return m.d.Discord.ChannelMessageSendComplex(sub.ChannelID, alert(sub, s, u, m.d.Now()), discordgo.WithContext(sendCtx))
+	send := alert(sub, s, u, m.d.Now())
+	msg, err := m.d.Discord.ChannelMessageSendComplex(sub.ChannelID, send, discordgo.WithContext(sendCtx))
+	// Uploading needs a permission the text does not, and art must not cost an
+	// alert. A 403 means nothing was posted, so sending again cannot duplicate.
+	var rest *discordgo.RESTError
+	if len(send.Files) > 0 && errors.As(err, &rest) && rest.Response.StatusCode == http.StatusForbidden {
+		m.d.Log.Warn("post refused with the banner; sending without it", "channel", sub.ChannelID, "error", err)
+		send = alert(sub, s, u, m.d.Now())
+		send.Files, send.Embeds[0].Image = nil, nil
+		msg, err = m.d.Discord.ChannelMessageSendComplex(sub.ChannelID, send, discordgo.WithContext(sendCtx))
+	}
+	return msg, err
 }

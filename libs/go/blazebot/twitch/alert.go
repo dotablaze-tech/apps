@@ -1,7 +1,9 @@
 package twitch
 
 import (
+	"bytes"
 	"cmp"
+	_ "embed"
 	"strconv"
 	"strings"
 	"time"
@@ -9,7 +11,13 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const purple = 0x9146FF
+const (
+	purple     = 0x9146FF
+	bannerName = "banner-live.jpg"
+)
+
+//go:embed assets/banner-live.jpg
+var banner []byte
 
 // alert builds the go-live post for s.
 func alert(sub subscription, s stream, u user, now time.Time) *discordgo.MessageSend {
@@ -43,6 +51,7 @@ func alert(sub subscription, s stream, u user, now time.Time) *discordgo.Message
 		Title:  cmp.Or(s.Title, name+" on Twitch"),
 		URL:    link,
 		Color:  purple,
+		Image:  &discordgo.MessageEmbedImage{URL: "attachment://" + bannerName},
 		Footer: &discordgo.MessageEmbedFooter{Text: "twitch.tv"},
 	}
 	// Discord rejects empty field values.
@@ -55,7 +64,7 @@ func alert(sub subscription, s stream, u user, now time.Time) *discordgo.Message
 		// Twitch reuses the preview URL for every stream, so without a unique
 		// query Discord shows the image it cached last time.
 		thumbnail := strings.NewReplacer("{width}", "1280", "{height}", "720").Replace(s.ThumbnailURL)
-		embed.Image = &discordgo.MessageEmbedImage{URL: thumbnail + "?t=" + strconv.FormatInt(now.Unix(), 10)}
+		embed.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: thumbnail + "?t=" + strconv.FormatInt(now.Unix(), 10)}
 	}
 	if !s.StartedAt.IsZero() {
 		embed.Timestamp = s.StartedAt.UTC().Format(time.RFC3339)
@@ -64,6 +73,7 @@ func alert(sub subscription, s stream, u user, now time.Time) *discordgo.Message
 	return &discordgo.MessageSend{
 		Content:         strings.Join(lines, "\n"),
 		Embeds:          []*discordgo.MessageEmbed{embed},
+		Files:           []*discordgo.File{{Name: bannerName, ContentType: "image/jpeg", Reader: bytes.NewReader(banner)}},
 		AllowedMentions: mentions,
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Watch Stream", Style: discordgo.LinkButton, URL: link},
