@@ -17,6 +17,8 @@ const (
 	// Bounds the page option so the row offset stays small.
 	maxPage = 10000
 	colour  = 0xf97316
+	// The cyan of the tier emblems' announcement.
+	tierColour = 0x5ce1e6
 )
 
 func (m *module) commands(r *bot.Router) {
@@ -85,17 +87,24 @@ func (m *module) rank(ctx context.Context, i *discordgo.InteractionCreate) {
 	field := func(name, value string) *discordgo.MessageEmbedField {
 		return &discordgo.MessageEmbedField{Name: name, Value: value, Inline: true}
 	}
+	thumbnail := target.AvatarURL("128")
+	var files []*discordgo.File
+	if t, ok := topTier(cfg.Tiers, level); ok {
+		if file, url, ok := emblem(t.Name); ok {
+			thumbnail, files = url, []*discordgo.File{file}
+		}
+	}
 	m.reply(ctx, i, cfg, &discordgo.MessageEmbed{
 		Title:     name,
 		Color:     colour,
-		Thumbnail: &discordgo.MessageEmbedThumbnail{URL: target.AvatarURL("128")},
+		Thumbnail: &discordgo.MessageEmbedThumbnail{URL: thumbnail},
 		Fields: []*discordgo.MessageEmbedField{
 			field("Rank", "#"+strconv.Itoa(position)),
 			field("Level", strconv.Itoa(level)),
 			field("XP", grouped(into)+" / "+grouped(needed)),
 			field("Total XP", grouped(member.XP)),
 		},
-	})
+	}, files...)
 }
 
 func (m *module) leaderboard(ctx context.Context, i *discordgo.InteractionCreate) {
@@ -152,8 +161,8 @@ func (m *module) label(guildID string, member Member) string {
 }
 
 // reply answers with embed, publicly only in the channels meant for it.
-func (m *module) reply(ctx context.Context, i *discordgo.InteractionCreate, cfg settings, embed *discordgo.MessageEmbed) {
-	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{embed}}
+func (m *module) reply(ctx context.Context, i *discordgo.InteractionCreate, cfg settings, embed *discordgo.MessageEmbed, files ...*discordgo.File) {
+	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{embed}, Files: files}
 	if i.ChannelID != cfg.LevelupChannelID && !slices.Contains(cfg.BotChannelIDs, i.ChannelID) {
 		data.Flags = discordgo.MessageFlagsEphemeral
 	}

@@ -30,6 +30,8 @@ const (
 type tier struct {
 	Level  int    `json:"level"`
 	RoleID string `json:"role_id"`
+	// Name only picks the tier's emblem.
+	Name string `json:"name"`
 }
 
 type settings struct {
@@ -125,10 +127,11 @@ func (m *module) onMessage(ctx context.Context, e *discordgo.MessageCreate) {
 		return
 	}
 	level, _, _ := progress(total)
-	if before, _, _ := progress(total - award); level == before {
+	before, _, _ := progress(total - award)
+	if level == before {
 		return
 	}
-	m.levelUp(ctx, cfg, e, level)
+	m.levelUp(ctx, cfg, e, before, level)
 }
 
 // excluded also covers threads under an excluded channel.
@@ -145,16 +148,27 @@ func (m *module) excluded(cfg settings, channelID string) bool {
 	return ch.IsThread() && slices.Contains(cfg.ExcludedChannelIDs, ch.ParentID)
 }
 
-func (m *module) levelUp(ctx context.Context, cfg settings, e *discordgo.MessageCreate, level int) {
+func (m *module) levelUp(ctx context.Context, cfg settings, e *discordgo.MessageCreate, before, level int) {
 	userID := e.Author.ID
 	if cfg.Shadow {
 		m.d.Log.Info("shadow: level up not announced", "guild", e.GuildID, "user", userID, "level", level)
 	} else if cfg.LevelupChannelID != "" {
 		content := strings.NewReplacer("{user}", "<@"+userID+">", "{level}", strconv.Itoa(level)).Replace(cfg.LevelupMessage)
-		_, err := m.d.Discord.ChannelMessageSendComplex(cfg.LevelupChannelID, &discordgo.MessageSend{
+		msg := &discordgo.MessageSend{
 			Content:         content,
 			AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{userID}},
-		}, discordgo.WithContext(ctx))
+		}
+		if t, ok := topTier(cfg.Tiers, level); ok && t.Level > before {
+			if file, url, ok := emblem(t.Name); ok {
+				msg.Files = []*discordgo.File{file}
+				msg.Embeds = []*discordgo.MessageEmbed{{
+					Title:     t.Name + " tier",
+					Color:     tierColour,
+					Thumbnail: &discordgo.MessageEmbedThumbnail{URL: url},
+				}}
+			}
+		}
+		_, err := m.d.Discord.ChannelMessageSendComplex(cfg.LevelupChannelID, msg, discordgo.WithContext(ctx))
 		if err != nil {
 			m.d.Log.Error("announce level up", "guild", e.GuildID, "user", userID, "error", err)
 		}

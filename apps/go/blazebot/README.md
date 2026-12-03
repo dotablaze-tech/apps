@@ -88,8 +88,8 @@ messages and excluded channels (and their threads) earn nothing.
   "excluded_channel_ids": ["555555555555555555"],
   "bot_channel_ids": ["444444444444444444"],
   "tiers": [
-    { "level": 5, "role_id": "666666666666666666" },
-    { "level": 10, "role_id": "777777777777777777" }
+    { "level": 5, "role_id": "666666666666666666", "name": "Spark" },
+    { "level": 10, "role_id": "777777777777777777", "name": "Ember" }
   ],
   "stack_tiers": false,
   "shadow": false,
@@ -110,6 +110,10 @@ messages and excluded channels (and their threads) earn nothing.
 Tier roles are applied on level-up and, for everyone with XP, whenever the guild becomes available (each start). A role
 above a member's level is never removed, and roles not listed in `tiers` are never touched. The bot needs Manage Roles
 and its own role above the tier roles.
+
+A tier whose `name` is Spark, Ember, Flame, Blaze or Inferno (any case) shows its emblem on the level-up that reaches it
+and in `/rank` while it is the member's highest tier (replacing the avatar); announcing it needs Embed Links and Attach
+Files in the level-up channel.
 
 `/rank [user]` shows level, progress, total XP and place; `/leaderboard [page]` lists ten members a page. Replies are
 visible only to the caller outside `bot_channel_ids` and the level-up channel.

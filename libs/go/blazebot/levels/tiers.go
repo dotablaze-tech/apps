@@ -20,6 +20,15 @@ func earned(tiers []tier, level int) []tier {
 	return out
 }
 
+// topTier returns the highest tier reached at level.
+func topTier(tiers []tier, level int) (tier, bool) {
+	reached := earned(tiers, level)
+	if len(reached) == 0 {
+		return tier{}, false
+	}
+	return reached[len(reached)-1], true
+}
+
 // tierChanges returns the roles to grant and to take from a member holding
 // held. Only configured tiers below the highest earned one are ever taken, so
 // a role granted by hand above someone's level stays.
