@@ -1,7 +1,10 @@
 package twitch
 
 import (
+	"bytes"
 	"encoding/json"
+	"image/jpeg"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +68,8 @@ func TestFullAlert(t *testing.T) {
 			{Name: "Game", Value: "Fortnite", Inline: true},
 			{Name: "Viewers", Value: "7", Inline: true},
 		},
-		Image: &discordgo.MessageEmbedImage{
+		Image: &discordgo.MessageEmbedImage{URL: "attachment://banner-live.jpg"},
+		Thumbnail: &discordgo.MessageEmbedThumbnail{
 			URL: "https://static-cdn.jtvnw.net/previews-ttv/live_user_dotablaze-1280x720.jpg?t=1795941540",
 		},
 		Footer:    &discordgo.MessageEmbedFooter{Text: "twitch.tv"},
@@ -73,6 +77,10 @@ func TestFullAlert(t *testing.T) {
 	}})
 	if e := encoded(t, got.Embeds); e != wantEmbeds {
 		t.Fatalf("embeds:\n%s\nwant:\n%s", e, wantEmbeds)
+	}
+
+	if len(got.Files) != 1 || got.Files[0].Name != "banner-live.jpg" || got.Files[0].ContentType != "image/jpeg" {
+		t.Fatalf("files %+v", got.Files)
 	}
 
 	wantComponents := encoded(t, []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -118,6 +126,38 @@ func TestFullAlertWithoutGameOrTitle(t *testing.T) {
 	}
 }
 
+func TestBannerIsAnImage(t *testing.T) {
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(banner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Width != 1280 || cfg.Height != 720 {
+		t.Fatalf("banner is %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
+// A reader is drained by the send, so a shared one would upload nothing later.
+func TestEveryFullAlertCarriesTheWholeBanner(t *testing.T) {
+	for range 2 {
+		got := alert(subscription{Login: "dotablaze", Style: styleFull}, liveStream(), profile, now)
+		b, err := io.ReadAll(got.Files[0].Reader)
+		if err != nil || !bytes.Equal(b, banner) {
+			t.Fatalf("read %d of %d bytes: %v", len(b), len(banner), err)
+		}
+	}
+}
+
+// An edit that leaves Attachments unset keeps the uploaded banner. Setting it,
+// even to an empty list, replaces what the message holds.
+func TestAnEditWithoutAttachmentsKeepsTheBanner(t *testing.T) {
+	edit := discordgo.NewMessageEdit("10", "1").SetEmbeds(
+		alert(subscription{Login: "dotablaze", Style: styleFull}, liveStream(), profile, now).Embeds)
+
+	if body := encoded(t, edit); strings.Contains(body, `"attachments"`) || !strings.Contains(body, "attachment://banner-live.jpg") {
+		t.Fatalf("edit %s", body)
+	}
+}
+
 func TestCompactAlert(t *testing.T) {
 	s := liveStream()
 	s.UserLogin, s.UserName, s.GameName = "imnoura", "ImNoura", "VALORANT"
@@ -132,7 +172,7 @@ func TestCompactAlert(t *testing.T) {
 	if m := encoded(t, got.AllowedMentions); m != `{"parse":[],"replied_user":false}` {
 		t.Fatalf("allowed mentions %s", m)
 	}
-	if len(got.Embeds) != 0 || len(got.Components) != 0 {
+	if len(got.Embeds) != 0 || len(got.Components) != 0 || len(got.Files) != 0 {
 		t.Fatal("compact relies on Discord's own link preview")
 	}
 

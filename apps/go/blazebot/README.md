@@ -149,6 +149,9 @@ Delivery is at least once, because a missed alert is worse than a rare duplicate
 bot crashes between sending and saving, or if a send times out after Discord accepted it. A stream already live at the
 first deploy is announced once, so cut over from the old bot while the channels are offline.
 
+The `full` alert shows the brand banner (built into the binary) as the embed image and the Twitch stream preview as its
+thumbnail; if Discord refuses the upload with a 403, the alert is posted without the banner. `compact` has no art.
+
 ```json
 "twitch": {
   "subscriptions": [
@@ -165,7 +168,7 @@ first deploy is announced once, so cut over from the old bot while the channels 
 | `ping_role_id` | Optional role the `full` alert mentions                                                |
 | `style`        | `full` (default): text, embed and Watch Stream button. `compact`: three lines, no ping |
 
-The bot needs View Channel, Send Messages and Embed Links there, and permission to mention the ping role (a mentionable
+The bot needs View Channel, Send Messages, Embed Links and Attach Files (for the banner) there, and permission to mention the ping role (a mentionable
 role, or Mention Everyone).
 
 ### `live`: Live role
