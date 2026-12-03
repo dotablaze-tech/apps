@@ -12,8 +12,8 @@
 set +x # tracing would echo the secrets
 set -euo pipefail
 
-# Manage Roles, View Audit Log, View Channel, Send Messages, Embed Links, Read Message History.
-INVITE_PERMISSIONS=268520576
+# Manage Roles, View Audit Log, View Channel, Send Messages, Embed Links, Attach Files, Read Message History.
+INVITE_PERMISSIONS=268553344
 VAULT_PATH="${VAULT_PATH:-kv/dotablaze-tech-blazebot}"
 export VAULT_ADDR="${VAULT_ADDR:-https://vault.jdwlabs.com}"
 
