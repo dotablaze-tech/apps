@@ -18,6 +18,8 @@ const (
 	logCh     = "900"
 	ignoredCh = "901"
 	chat      = "500"
+	secretCh  = "903"
+	optInCh   = "904"
 	selfID    = "999"
 	liveRole  = "700"
 	modRole   = "701"
@@ -25,7 +27,7 @@ const (
 	modID     = "42"
 )
 
-const guildsJSON = `{"guilds":{"1":{"audit":{"channel_id":"900","ignored_channel_ids":["901"]}}}}`
+const guildsJSON = `{"guilds":{"1":{"audit":{"channel_id":"900","ignored_channel_ids":["901"],"private_channel_ids":["904"]}}}}`
 
 type fakeTimer struct {
 	d       time.Duration
@@ -152,6 +154,13 @@ func newHarnessWith(t *testing.T, o bottest.Options) *harness {
 		ID:   guildID,
 		Name: "Blazes",
 		Icon: "icon",
+		Channels: []*discordgo.Channel{
+			{ID: chat, GuildID: guildID, Type: discordgo.ChannelTypeGuildText},
+			{ID: ignoredCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText},
+			{ID: logCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText},
+			{ID: secretCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: hidden(guildID)},
+			{ID: optInCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: hidden(guildID)},
+		},
 		Roles: []*discordgo.Role{
 			{ID: guildID, Name: "@everyone"},
 			{ID: liveRole, Name: "Live", Color: 0xff0000},
@@ -271,5 +280,12 @@ func memberUpdate(nick string, roles ...string) *discordgo.GuildMemberUpdate {
 	return &discordgo.GuildMemberUpdate{Member: &discordgo.Member{
 		GuildID: guildID, User: user(), Nick: nick, Roles: roles,
 		JoinedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+}
+
+// hidden is an overwrite denying View Channel to the role.
+func hidden(roleID string) []*discordgo.PermissionOverwrite {
+	return []*discordgo.PermissionOverwrite{{
+		ID: roleID, Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel,
 	}}
 }

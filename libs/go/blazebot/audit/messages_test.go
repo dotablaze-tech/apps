@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
+
+	"libs/go/blazebot/bottest"
 )
 
 func (h *harness) message(id, channel, content string, author *discordgo.User) *discordgo.Message {
@@ -393,4 +395,63 @@ func TestUncachedDeleteClaimsOnlyOneEntry(t *testing.T) {
 	h.remove("10", chat)
 	h.gw.Send(modDelete(chat))
 	h.check(h.post(), "noura", "**Message sent by <@"+userID+"> deleted in <#500>** by <@"+modID+">\nmine", colorRed, "10")
+}
+
+func (h *harness) thread(id, parent string, kind discordgo.ChannelType) {
+	h.gw.Send(&discordgo.ThreadCreate{Channel: &discordgo.Channel{ID: id, GuildID: guildID, ParentID: parent, Type: kind}})
+}
+
+// logged reports whether a message sent, edited and deleted in the channel is
+// cached and posted.
+func (h *harness) logged(id, channel string) bool {
+	h.t.Helper()
+	h.gw.Send(&discordgo.MessageCreate{Message: h.message(id, channel, "x", user())})
+	cached := len(h.store.rows) > 0
+	m := h.message(id, channel, "y", user())
+	now := h.gw.Now()
+	m.EditedTimestamp = &now
+	h.gw.Send(&discordgo.MessageUpdate{Message: m})
+	h.remove(id, channel)
+	h.timers.expire()
+	posted := len(h.posts()) > 0
+	if cached != posted {
+		h.t.Errorf("channel %s: cached %v but posted %v", channel, cached, posted)
+	}
+	return posted
+}
+
+func TestPrivateChannelsAreNotLoggedUnlessOptedIn(t *testing.T) {
+	h := newHarness(t)
+	h.thread("910", chat, discordgo.ChannelTypeGuildPrivateThread)
+	h.thread("911", secretCh, discordgo.ChannelTypeGuildPublicThread)
+	h.thread("912", optInCh, discordgo.ChannelTypeGuildPublicThread)
+	h.thread("913", optInCh, discordgo.ChannelTypeGuildPrivateThread)
+	h.thread("914", "404", discordgo.ChannelTypeGuildPublicThread)
+	for _, tc := range []struct {
+		name, channel string
+		want          bool
+	}{
+		{"public channel", chat, true},
+		{"private thread", "910", false},
+		{"@everyone denied", secretCh, false},
+		{"thread of an @everyone-denied parent", "911", false},
+		{"opted-in private channel", optInCh, true},
+		{"thread of an opted-in channel", "912", true},
+		{"private thread of an opted-in channel", "913", true},
+		{"thread of an unknown parent", "914", false},
+		{"unknown channel", "405", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := h.logged("20"+tc.channel, tc.channel); got != tc.want {
+				t.Fatalf("logged %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIgnoredChannelBeatsOptIn(t *testing.T) {
+	h := newHarnessWith(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"audit":{"channel_id":"900","ignored_channel_ids":["904"],"private_channel_ids":["904"]}}}}`})
+	if h.logged("20", optInCh) {
+		t.Fatal("an ignored channel was logged")
+	}
 }
