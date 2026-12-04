@@ -264,7 +264,9 @@ func TestRejoinIsWelcomedAndGrantedAgain(t *testing.T) {
 
 func TestFailedPostIsNotRecordedAsWelcomed(t *testing.T) {
 	f := setup(t, bottest.Options{})
-	f.Discord.Errs = map[string]error{"ChannelMessageSendComplex": errors.New("missing access")}
+	f.Discord.Errs = map[string]error{"ChannelMessageSendComplex": &discordgo.RESTError{
+		Response: &http.Response{StatusCode: http.StatusForbidden},
+	}}
 	m := f.member("5")
 	f.join(m)
 	if r, _, _ := f.store.Get(context.Background(), "1", "5"); !r.WelcomedAt.IsZero() {
@@ -272,10 +274,11 @@ func TestFailedPostIsNotRecordedAsWelcomed(t *testing.T) {
 	}
 	wantGrants(t, f, "5:20", "5:21")
 
+	refused := len(f.posts()) // The banner send and its text-only fallback.
 	f.Discord.Errs = nil
 	f.join(m)
-	if len(f.posts()) != 2 {
-		t.Fatalf("a redelivered join must retry, posts %d", len(f.posts()))
+	if len(f.posts()) != refused+1 {
+		t.Fatalf("a redelivered join must retry, posts %d after %d refused", len(f.posts()), refused)
 	}
 }
 
@@ -628,4 +631,40 @@ func TestBannerPostIsNotRetriedOnATransientFailure(t *testing.T) {
 	if len(f.posts()) != 1 {
 		t.Fatalf("posts %d", len(f.posts()))
 	}
+}
+
+func TestTransientPostFailureIsNotPostedTwice(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.Discord.Errs = map[string]error{"ChannelMessageSendComplex": errors.New("timeout")}
+	m := f.member("5")
+	f.join(m)
+	f.Discord.Errs = nil
+	f.join(m)
+	if len(f.posts()) != 1 {
+		t.Fatalf("the first send may have landed; posts %d", len(f.posts()))
+	}
+}
+
+func TestUpdateDoesNotRegrantAfterARejoinTheBotMissed(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	earlier := f.Now().Add(-48 * time.Hour)
+	if _, err := f.store.ClaimWelcome(context.Background(), "1", "5", earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	m := f.member("5", "20") // A moderator removed auto-role 21 after the rejoin.
+	m.JoinedAt = f.Now().Add(-time.Hour)
+	f.update(m)
+	wantGrants(t, f)
+}
+
+func TestUpdateDoesNotGrantMembersWelcomedBeforeAutoRoles(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	joined := f.Now().Add(-welcome.CatchUpWindow - time.Hour)
+	if _, err := f.store.ClaimWelcome(context.Background(), "1", "5", joined, joined); err != nil {
+		t.Fatal(err)
+	}
+	m := f.member("5")
+	m.JoinedAt = joined
+	f.update(m)
+	wantGrants(t, f)
 }
