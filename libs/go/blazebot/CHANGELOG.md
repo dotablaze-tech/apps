@@ -2,6 +2,22 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.4.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.3.0...go-blazebot-0.4.0) (2026-12-04)
+
+### Features
+
+* **blazebot:** add the audit log module ([a26467d](https://github.com/dotablaze-tech/apps/commit/a26467d13441a6817e8e80ef1203b7c8fec6f0d0))
+
+### Bug Fixes
+
+* **blazebot:** do not log private channels by default ([8fec0bd](https://github.com/dotablaze-tech/apps/commit/8fec0bdd0037eb5e4ae3fbd372c21af34fe8a20a))
+* **blazebot:** handle one message's events consistently ([7dbc276](https://github.com/dotablaze-tech/apps/commit/7dbc2767b858a84b0b78483c1dae72dcba2d50fe))
+* **blazebot:** keep audit entries safe through shutdown ([372486e](https://github.com/dotablaze-tech/apps/commit/372486e4548b1197528f1e73f41589e352e4d605))
+* **blazebot:** keep role diffs in order across handlers ([d648ab1](https://github.com/dotablaze-tech/apps/commit/d648ab1a084301c74ee105a6b2de2218d7b5ada5))
+* **blazebot:** log attachments removed by an edit ([3e5bc9d](https://github.com/dotablaze-tech/apps/commit/3e5bc9d68ef65e4b8f30f48506f3312284bf74e2))
+* **blazebot:** match role executors by add or remove ([aa924e1](https://github.com/dotablaze-tech/apps/commit/aa924e18cab85857cc57c6bca692869443b8a9a5))
+* **blazebot:** name no executor when a delete cannot be attributed ([a5ab6e1](https://github.com/dotablaze-tech/apps/commit/a5ab6e1424976fa6313ac9eb4d77bbcd2fb4fae3))
+
 ## [0.3.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.2.0...go-blazebot-0.3.0) (2026-12-04)
 
 ### Features
