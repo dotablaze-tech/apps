@@ -30,6 +30,7 @@ const (
 type settings struct {
 	ChannelID         string   `json:"channel_id"`
 	IgnoredChannelIDs []string `json:"ignored_channel_ids"`
+	PrivateChannelIDs []string `json:"private_channel_ids"`
 	RetentionDays     int      `json:"retention_days"`
 }
 
@@ -274,19 +275,61 @@ func (m *module) purge(ctx context.Context) {
 	remove("", longest)
 }
 
+// ignores reports whether messages in the channel go uncached and unlogged.
+// Anything the log channel's readers may not see is ignored unless opted in, and
+// so is anything whose visibility is unknown.
 func (g *guild) ignores(state *discordgo.State, channelID string) bool {
 	skip := func(id string) bool { return id == g.ChannelID || slices.Contains(g.IgnoredChannelIDs, id) }
 	if skip(channelID) {
 		return true
 	}
+	c, ok := lookup(state, channelID)
+	if !ok {
+		return true
+	}
 	// A thread inherits its parent channel's exclusion.
+	if c.thread && skip(c.parentID) {
+		return true
+	}
+	if slices.Contains(g.PrivateChannelIDs, channelID) || c.thread && slices.Contains(g.PrivateChannelIDs, c.parentID) {
+		return false
+	}
+	if c.private {
+		return true
+	}
+	if !c.thread {
+		return false
+	}
+	// A thread has no overwrites of its own.
+	parent, ok := lookup(state, c.parentID)
+	return !ok || parent.private
+}
+
+// channelAccess is what ignores needs to know of a channel.
+type channelAccess struct {
+	thread, private bool
+	parentID        string
+}
+
+func lookup(state *discordgo.State, channelID string) (channelAccess, bool) {
 	c, err := state.Channel(channelID)
 	if err != nil {
-		return false
+		return channelAccess{}, false
 	}
 	state.RLock()
 	defer state.RUnlock()
-	return c.IsThread() && skip(c.ParentID)
+	out := channelAccess{
+		thread:   c.IsThread(),
+		parentID: c.ParentID,
+		private:  c.Type == discordgo.ChannelTypeGuildPrivateThread,
+	}
+	for _, o := range c.PermissionOverwrites {
+		// The @everyone role has the guild's ID.
+		if o.Type == discordgo.PermissionOverwriteTypeRole && o.ID == c.GuildID && o.Deny&discordgo.PermissionViewChannel != 0 {
+			out.private = true
+		}
+	}
+	return out, true
 }
 
 func (m *module) selfID() string {

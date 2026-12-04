@@ -197,6 +197,7 @@ deletes (single and bulk), and role creation, changes and deletion.
 "audit": {
   "channel_id": "222222222222222222",
   "ignored_channel_ids": ["444444444444444444"],
+  "private_channel_ids": ["555555555555555555"],
   "retention_days": 7
 }
 ```
@@ -205,12 +206,17 @@ deletes (single and bulk), and role creation, changes and deletion.
 | --------------------- | -------------------------------------------------------------------------------- |
 | `channel_id`          | Required. The log channel                                                        |
 | `ignored_channel_ids` | Optional. Messages there (and in their threads) are neither cached nor logged    |
+| `private_channel_ids` | Optional. Private channels (and their threads) to log anyway                     |
 | `retention_days`      | Optional, default 7. How long message copies are kept to show edits and deletes  |
 
 The bot needs View Audit Log in the server, and View Channel, Send Messages and Embed Links in the log channel.
 
 - Messages are copied to `message_cache` as they arrive, bot messages included, so that an edit or delete can show what
   was said. The log channel and blazebot's own messages are never copied or logged.
+- Private channels are not logged by default, because the log channel's readers may not see them: that covers private
+  threads, channels where @everyone is denied View Channel (including by a synced category), and threads of such a
+  channel. A channel the bot has no information about is treated as private. List a private channel in
+  `private_channel_ids` to log it and its threads; `ignored_channel_ids` still wins.
 - "by <someone>" comes from the audit log. A post waits up to 5 seconds for the matching entry and goes out without it
   otherwise, which is normal for self-deletes and self-assigned roles.
 - Discord counts a moderator's further deletes of the same author's messages on the first audit entry without
