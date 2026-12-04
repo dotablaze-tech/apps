@@ -2,6 +2,26 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.2.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.1.0...go-blazebot-0.2.0) (2026-12-04)
+
+### Features
+
+* **blazebot:** add /rank and /leaderboard ([571b6d7](https://github.com/dotablaze-tech/apps/commit/571b6d701f20a94794dc0f566a8eac41ecb70785))
+* **blazebot:** add the MEE6 level curve ([544aaae](https://github.com/dotablaze-tech/apps/commit/544aaaedc864037e370b75bfa5c90079cd7c6dee))
+* **blazebot:** award XP and assign level tier roles ([1c8db05](https://github.com/dotablaze-tech/apps/commit/1c8db050f6cdcf73b93a9ca7533ea402aec35a44))
+* **blazebot:** import the MEE6 leaderboard ([81ba7f6](https://github.com/dotablaze-tech/apps/commit/81ba7f6dde3c13a38d4c0ffc12355d7fc1c3edcf))
+* **blazebot:** levels posts carry brand art ([977a81a](https://github.com/dotablaze-tech/apps/commit/977a81ab0ea5b331788cd3eb782485fc9718f696))
+* **blazebot:** welcome new members and grant auto-roles ([90ec23c](https://github.com/dotablaze-tech/apps/commit/90ec23c8e94e78b8bedba74d8480ad30e575b785))
+* **blazebot:** welcome posts carry brand art ([888674d](https://github.com/dotablaze-tech/apps/commit/888674d35348d02dc3547172902b0aaceb80bf9b))
+
+### Bug Fixes
+
+* **blazebot:** count only messages that earned XP ([68807f3](https://github.com/dotablaze-tech/apps/commit/68807f3538ef535016756e113c98e307cf3313c1))
+* **blazebot:** limit auto-role catch-up to recent joins ([f21d258](https://github.com/dotablaze-tech/apps/commit/f21d258a7de3ce2d87ceaf03462baf9c56af953e))
+* **blazebot:** never re-add an auto-role a moderator removed ([66b19de](https://github.com/dotablaze-tech/apps/commit/66b19de9af285fa02098ffc3752e9899357571b1))
+* **blazebot:** re-read XP before backfilling tier roles ([914b41e](https://github.com/dotablaze-tech/apps/commit/914b41ea7e1545cb14f7bb1a628daa424cc7d1e0))
+* **blazebot:** refuse an import that lowers XP ([3539a10](https://github.com/dotablaze-tech/apps/commit/3539a1098efcb0e952e4faa92b92937a87c0a800))
+
 ## 0.1.0 (2026-12-04)
 
 ### Features
