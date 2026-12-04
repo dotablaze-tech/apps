@@ -2,6 +2,24 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.3.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.2.0...blazebot-0.3.0) (2026-12-04)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.3.0`
+
+### Features
+
+* **blazebot:** add the bot-managed Live role ([2ebe784](https://github.com/dotablaze-tech/apps/commit/2ebe784fca8831fdec2d8f42f1efedbd77554162))
+* **blazebot:** add Twitch go-live alerts ([954e5d1](https://github.com/dotablaze-tech/apps/commit/954e5d1b472a3362befabf3deac3729f738deccf))
+* **blazebot:** twitch posts carry brand art ([4926116](https://github.com/dotablaze-tech/apps/commit/4926116961e0812084fc981cb676c493f6036ca1))
+
+### Bug Fixes
+
+* **blazebot:** heal failed Live role changes without blocking ([a37ff9b](https://github.com/dotablaze-tech/apps/commit/a37ff9be01ff61bbc42dd116826668cd788c8c70))
+* **blazebot:** request members before modules see the guild ([08f7645](https://github.com/dotablaze-tech/apps/commit/08f76454a1341cc79e1fe0643ad6bd93a670f571))
+* **blazebot:** save stream state right after posting ([cb81cc0](https://github.com/dotablaze-tech/apps/commit/cb81cc0ccda4d6711ea1704904606c9bcc83ee65))
+
 ## [0.2.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.1.0...blazebot-0.2.0) (2026-12-04)
 
 ### Dependency Updates
