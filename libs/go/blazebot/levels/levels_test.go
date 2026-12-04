@@ -112,12 +112,12 @@ func TestOneAwardPerMemberPerMinute(t *testing.T) {
 	gw.Send(message("c"))
 	gw.Advance(59 * time.Second)
 	gw.Send(message("other"))
-	if got := store.get(guild, user); got.xp != 15 || got.messages != 2 {
+	if got := store.get(guild, user); got.xp != 15 || got.messages != 1 {
 		t.Fatalf("inside the cooldown: %+v", got)
 	}
 	gw.Advance(time.Second)
 	gw.Send(message("c"))
-	if got := store.get(guild, user); got.xp != 30 || got.messages != 3 {
+	if got := store.get(guild, user); got.xp != 30 || got.messages != 2 {
 		t.Fatalf("after the cooldown: %+v", got)
 	}
 }

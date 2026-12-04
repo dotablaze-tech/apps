@@ -19,9 +19,10 @@ type Member struct {
 
 // Store holds member XP.
 type Store interface {
-	// Award counts one message and, if the member's last award is at least
-	// cooldown old, adds xp. It returns the new total when it awarded. It is
-	// safe against concurrent messages from one member.
+	// Award adds xp and counts the message if the member's last award is at
+	// least cooldown old, and returns the new total when it awarded. Only
+	// awarded messages are counted, as MEE6 counts them, so an import compares
+	// like with like. It is safe against concurrent messages from one member.
 	Award(ctx context.Context, guildID, userID string, xp int64, now time.Time, cooldown time.Duration) (total int64, awarded bool, err error)
 	// Members returns everyone in the guild, highest XP first.
 	Members(ctx context.Context, guildID string) ([]Member, error)
@@ -60,12 +61,6 @@ func (s *SQLStore) Award(ctx context.Context, guildID, userID string, xp int64, 
 		return total, true, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return 0, false, fmt.Errorf("award xp: %w", err)
-	}
-	_, err = s.db.ExecContext(ctx,
-		`UPDATE member_xp SET message_count = message_count + 1, updated_at = $3 WHERE guild_id = $1 AND user_id = $2`,
-		guildID, userID, now)
-	if err != nil {
-		return 0, false, fmt.Errorf("count message: %w", err)
 	}
 	return 0, false, nil
 }

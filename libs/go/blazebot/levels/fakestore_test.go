@@ -49,10 +49,10 @@ func (s *fakeStore) Award(_ context.Context, guild, user string, xp int64, now t
 		r = &row{}
 		s.rows[[2]string{guild, user}] = r
 	}
-	r.messages++
 	if !r.lastAward.IsZero() && now.Sub(r.lastAward) < cooldown {
 		return 0, false, nil
 	}
+	r.messages++
 	r.xp += xp
 	r.lastAward = now
 	return r.xp, true, nil
