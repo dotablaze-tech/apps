@@ -2,6 +2,20 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.4.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.3.0...blazebot-0.4.0) (2026-12-04)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.4.0`
+
+### Features
+
+* **blazebot:** add the audit log module ([a26467d](https://github.com/dotablaze-tech/apps/commit/a26467d13441a6817e8e80ef1203b7c8fec6f0d0))
+
+### Bug Fixes
+
+* **blazebot:** do not log private channels by default ([8fec0bd](https://github.com/dotablaze-tech/apps/commit/8fec0bdd0037eb5e4ae3fbd372c21af34fe8a20a))
+
 ## [0.3.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.2.0...blazebot-0.3.0) (2026-12-04)
 
 ### Dependency Updates
