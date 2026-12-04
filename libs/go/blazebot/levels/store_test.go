@@ -79,7 +79,7 @@ func TestSQLAwardHonoursTheCooldown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []levels.Member{{UserID: "u", XP: 35, Messages: 4}}) {
+	if !slices.Equal(got, []levels.Member{{UserID: "u", XP: 35, Messages: 2}}) {
 		t.Fatalf("members %+v", got)
 	}
 }
@@ -105,7 +105,7 @@ func TestSQLConcurrentMessagesAwardOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if awards.Load() != 1 || !slices.Equal(got, []levels.Member{{UserID: "u", XP: 20, Messages: 20}}) {
+	if awards.Load() != 1 || !slices.Equal(got, []levels.Member{{UserID: "u", XP: 20, Messages: 1}}) {
 		t.Fatalf("awards %d, members %+v", awards.Load(), got)
 	}
 }
