@@ -23,6 +23,17 @@ type waiter struct {
 	stop    func()
 }
 
+// claimKey scopes a claim to the channel its deletion happened in.
+type claimKey struct {
+	guildID, channelID string
+}
+
+// claim stands for a deleted message whose author is unknown, so whose audit
+// entry cannot be matched by target.
+type claim struct {
+	stop func()
+}
+
 type heldEntry struct {
 	entry *discordgo.AuditLogEntry
 	at    time.Time
@@ -40,6 +51,7 @@ type correlator struct {
 	mu      sync.Mutex
 	waiting map[auditKey][]*waiter
 	held    map[auditKey][]heldEntry
+	claims  map[claimKey][]*claim
 	closed  bool
 	running sync.WaitGroup
 }
@@ -48,6 +60,7 @@ func newCorrelator(now func() time.Time, after func(time.Duration, func()) func(
 	return &correlator{
 		now: now, after: after, panicked: panicked,
 		waiting: map[auditKey][]*waiter{}, held: map[auditKey][]heldEntry{},
+		claims: map[claimKey][]*claim{},
 	}
 }
 
@@ -115,24 +128,106 @@ func (c *correlator) timeout(key auditKey, w *waiter) {
 	c.settle(w, nil, finished)
 }
 
+// claim reserves the next unmatched message delete entry of the channel and
+// discards it. Discord names the target of a delete by author, so an entry that
+// belongs to a message with no known author would otherwise be credited to a
+// later delete by the same author.
+func (c *correlator) claim(guildID, channelID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expire()
+	if c.closed {
+		return
+	}
+	var (
+		oldest   time.Time
+		heldKey  auditKey
+		heldAt   = -1
+		inThisCh = func(e *discordgo.AuditLogEntry) bool { return e.Options != nil && e.Options.ChannelID == channelID }
+	)
+	for key, entries := range c.held {
+		if key.guildID != guildID || key.action != discordgo.AuditLogActionMessageDelete {
+			continue
+		}
+		for i, h := range entries {
+			if inThisCh(h.entry) && (heldAt < 0 || h.at.Before(oldest)) {
+				oldest, heldKey, heldAt = h.at, key, i
+			}
+		}
+	}
+	if heldAt >= 0 {
+		c.held[heldKey] = slices.Delete(c.held[heldKey], heldAt, heldAt+1)
+		if len(c.held[heldKey]) == 0 {
+			delete(c.held, heldKey)
+		}
+		return
+	}
+	key := claimKey{guildID, channelID}
+	cl := &claim{}
+	c.claims[key] = append(c.claims[key], cl)
+	cl.stop = c.after(window, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.dropClaim(key, cl)
+	})
+}
+
+// dropClaim removes cl and reports whether it was still there. Callers hold mu.
+func (c *correlator) dropClaim(key claimKey, cl *claim) bool {
+	i := slices.Index(c.claims[key], cl)
+	if i < 0 {
+		return false
+	}
+	c.claims[key] = slices.Delete(c.claims[key], i, i+1)
+	if len(c.claims[key]) == 0 {
+		delete(c.claims, key)
+	}
+	return true
+}
+
 // observe hands entry to the event waiting for it, or keeps it for one that
-// has not arrived yet.
+// has not arrived yet. A message delete that several events could own, or that
+// an unattributable delete claimed, names no executor: the wrong one is worse.
 func (c *correlator) observe(guildID string, entry *discordgo.AuditLogEntry) {
 	key := auditKey{guildID: guildID, action: *entry.ActionType, target: entry.TargetID}
+	isDelete := key.action == discordgo.AuditLogActionMessageDelete
 	c.mu.Lock()
 	c.expire()
-	match := slices.IndexFunc(c.waiting[key], func(w *waiter) bool { return w.accepts(entry) })
-	if match < 0 {
+	var accepted []*waiter
+	for _, w := range c.waiting[key] {
+		if w.accepts(entry) {
+			accepted = append(accepted, w)
+		}
+	}
+	var claimed *claim
+	if isDelete && entry.Options != nil {
+		ck := claimKey{guildID, entry.Options.ChannelID}
+		if cs := c.claims[ck]; len(cs) > 0 {
+			claimed = cs[0]
+			c.dropClaim(ck, claimed)
+		}
+	}
+	if len(accepted) == 0 && claimed == nil {
 		c.held[key] = append(c.held[key], heldEntry{entry: entry, at: c.now()})
 		c.mu.Unlock()
 		return
 	}
-	w := c.waiting[key][match]
-	c.deleteWaiter(key, match)
-	finished := c.track()
+	if claimed != nil || (isDelete && len(accepted) > 1) {
+		entry = nil
+	}
+	finished := make([]func(), len(accepted))
+	for i, w := range accepted {
+		c.deleteWaiter(key, slices.Index(c.waiting[key], w))
+		finished[i] = c.track()
+	}
 	c.mu.Unlock()
-	w.stop()
-	c.settle(w, entry, finished)
+	if claimed != nil {
+		claimed.stop()
+	}
+	for i, w := range accepted {
+		w.stop()
+		c.settle(w, entry, finished[i])
+	}
 }
 
 // close settles every waiting event without an executor, makes later ones
@@ -145,7 +240,15 @@ func (c *correlator) close() {
 		all = append(all, ws...)
 	}
 	clear(c.waiting)
+	var claims []*claim
+	for _, cs := range c.claims {
+		claims = append(claims, cs...)
+	}
+	clear(c.claims)
 	c.mu.Unlock()
+	for _, cl := range claims {
+		cl.stop()
+	}
 	for _, w := range all {
 		w.stop()
 		c.settle(w, nil, func() {})

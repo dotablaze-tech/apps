@@ -231,7 +231,9 @@ func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) 
 	guildID, channelID, id := e.GuildID, e.ChannelID, e.ID
 	old, ok := m.entomb(ctx, id)
 	if !ok {
-		// Without an author there is no audit entry to look for.
+		// Without an author there is no waiting for its audit entry, but the
+		// entry still arrives and must not be credited to another delete.
+		m.audits.claim(guildID, channelID)
 		m.send(guildID, m.messageEmbed("Message Deleted", discordgo.User{}, id, colorRed, fmt.Sprintf(
 			"**Message deleted in %s**\nThe message was not cached, so its author and content are unknown.",
 			channelMention(channelID))))
