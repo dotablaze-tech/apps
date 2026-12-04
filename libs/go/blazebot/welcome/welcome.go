@@ -150,15 +150,17 @@ func (w *module) onUpdate(ctx context.Context, e *discordgo.GuildMemberUpdate) {
 	if m.Pending {
 		return
 	}
-	// Updates also fire for nickname and role edits. Act only on a member who
-	// just passed screening or whose join the bot recorded, never on any other
-	// long-standing member.
+	// Updates also fire for nickname and role edits, including a moderator
+	// removing an auto-role. Act only on a member who just passed screening or
+	// whose recent join the bot welcomed in this membership; a record from an
+	// earlier membership, or from before auto-roles were configured, would
+	// otherwise re-add roles someone took away.
 	if e.BeforeUpdate == nil || !e.BeforeUpdate.Pending {
-		_, found, err := w.store.Get(ctx, m.GuildID, m.User.ID)
+		r, found, err := w.store.Get(ctx, m.GuildID, m.User.ID)
 		if err != nil {
 			w.d.Log.Error("read member record", "guild", m.GuildID, "user", m.User.ID, "error", err)
 		}
-		if !found {
+		if !found || r.WelcomedAt.Before(m.JoinedAt) || w.d.Now().Sub(m.JoinedAt) > CatchUpWindow {
 			return
 		}
 	}
@@ -194,8 +196,12 @@ func (w *module) greet(ctx context.Context, cfg guildConfig, m discordgo.Member)
 	).Replace(cfg.Template)
 	if err := w.post(ctx, cfg.ChannelID, content, m.User.ID); err != nil {
 		log.Error("post welcome", "channel", cfg.ChannelID, "error", err)
-		if err := w.store.ReleaseWelcome(context.WithoutCancel(ctx), m.GuildID, m.User.ID); err != nil {
-			log.Error("release welcome", "error", err)
+		// Only a refusal proves nothing was posted; after a timeout or 5xx the
+		// message may exist, and a repeated join event would post it twice.
+		if permanent(err) {
+			if err := w.store.ReleaseWelcome(context.WithoutCancel(ctx), m.GuildID, m.User.ID); err != nil {
+				log.Error("release welcome", "error", err)
+			}
 		}
 		return greetingFailed
 	}
@@ -323,7 +329,8 @@ func permanent(err error) bool {
 }
 
 func (w *module) markGranted(ctx context.Context, m discordgo.Member) {
-	if err := w.store.MarkRolesGranted(ctx, m.GuildID, m.User.ID, w.stamp(m)); err != nil {
+	// The roles are already added; a shutdown cancelling ctx must not lose the mark.
+	if err := w.store.MarkRolesGranted(context.WithoutCancel(ctx), m.GuildID, m.User.ID, w.stamp(m)); err != nil {
 		w.d.Log.Error("record role grant", "guild", m.GuildID, "user", m.User.ID, "error", err)
 	}
 }
