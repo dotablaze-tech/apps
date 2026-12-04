@@ -342,3 +342,55 @@ func TestFailedPostKeepsTheCachedMessage(t *testing.T) {
 		t.Fatalf("ids %q", got)
 	}
 }
+
+func modDelete(channel string) *discordgo.GuildAuditLogEntryCreate {
+	del := entry(discordgo.AuditLogActionMessageDelete, modID, userID)
+	del.Options = &discordgo.AuditLogOptions{ChannelID: channel, Count: "1"}
+	return del
+}
+
+func (h *harness) wantSelfDelete(id string) {
+	h.t.Helper()
+	h.check(h.post(), "noura", "**Message sent by <@"+userID+"> deleted in <#500>**\nmine", colorRed, id)
+}
+
+func TestSelfDeleteAfterAnUncachedModeratorDeleteIsNotCreditedToTheModerator(t *testing.T) {
+	for name, entryFirst := range map[string]bool{"entry after": false, "entry before": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.send("10", "mine")
+			if entryFirst {
+				h.gw.Send(modDelete(chat))
+			}
+			h.remove("12", chat)
+			h.post()
+			h.remove("10", chat)
+			if !entryFirst {
+				h.gw.Send(modDelete(chat))
+			}
+			h.timers.expire()
+			h.wantSelfDelete("10")
+		})
+	}
+}
+
+func TestUncachedModeratorDeleteAfterASelfDeleteDoesNotNameTheModerator(t *testing.T) {
+	h := newHarness(t)
+	h.send("10", "mine")
+	h.remove("10", chat)
+	h.remove("12", chat)
+	h.post()
+	h.gw.Send(modDelete(chat))
+	h.wantSelfDelete("10")
+}
+
+func TestUncachedDeleteClaimsOnlyOneEntry(t *testing.T) {
+	h := newHarness(t)
+	h.remove("12", chat)
+	h.post()
+	h.gw.Send(modDelete(chat))
+	h.send("10", "mine")
+	h.remove("10", chat)
+	h.gw.Send(modDelete(chat))
+	h.check(h.post(), "noura", "**Message sent by <@"+userID+"> deleted in <#500>** by <@"+modID+">\nmine", colorRed, "10")
+}
