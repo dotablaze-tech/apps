@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Podium</title>
+    <style>
+      @font-face {
+        font-family: Anton;
+        src: url('../fonts/Anton-Regular.ttf');
+      }
+      @font-face {
+        font-family: BarlowC;
+        font-weight: 600;
+        src: url('../fonts/BarlowCondensed-SemiBold.ttf');
+      }
+      @font-face {
+        font-family: BarlowC;
+        font-weight: 800;
+        src: url('../fonts/BarlowCondensed-ExtraBold.ttf');
+      }
+      :root {
+        --cyan: #00f2ff;
+        --navy: #071a33;
+        --ink: #04101f;
+        --gold: #f5c542;
+        --silver: #c9d3dd;
+        --bronze: #d08a4e;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 400px;
+        height: 220px;
+        overflow: hidden;
+        background: transparent;
+        font-family: BarlowC, sans-serif;
+      }
+      .card {
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        width: 376px;
+        box-sizing: border-box;
+        padding: 10px 14px 12px;
+        border: 4px solid var(--cyan);
+        border-radius: 18px;
+        background: rgba(4, 16, 31, 0.88);
+        box-shadow: 8px 8px 0 rgba(7, 26, 51, 0.35);
+        transition:
+          opacity 0.4s,
+          transform 0.4s;
+      }
+      .card.hidden {
+        opacity: 0;
+        transform: translateY(-12px);
+      }
+      .title {
+        font: 400 26px/1 Anton;
+        letter-spacing: 2px;
+        color: var(--cyan);
+        margin: 0 0 6px 2px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 46px;
+        padding: 0 6px;
+        border-radius: 10px;
+        transition: background 0.6s;
+      }
+      .row.fresh {
+        background: rgba(0, 242, 255, 0.28);
+        animation: pop 0.6s ease-out;
+      }
+      @keyframes pop {
+        0% {
+          transform: scale(0.92);
+        }
+        60% {
+          transform: scale(1.04);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      .chip {
+        flex: none;
+        width: 54px;
+        text-align: center;
+        font: 800 22px/34px BarlowC;
+        color: var(--navy);
+        border-radius: 8px;
+      }
+      .p1 .chip {
+        background: var(--gold);
+      }
+      .p2 .chip {
+        background: var(--silver);
+      }
+      .p3 .chip {
+        background: var(--bronze);
+      }
+      .avatar {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 2px solid var(--cyan);
+        background: var(--navy) center/cover no-repeat;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        font: 800 28px/1 BarlowC;
+        color: #fff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .open .name {
+        font-weight: 600;
+        font-size: 22px;
+        color: rgba(255, 255, 255, 0.55);
+      }
+      .open .avatar {
+        border-style: dashed;
+        opacity: 0.5;
+      }
+      #status {
+        position: absolute;
+        right: 4px;
+        bottom: 2px;
+        font: 600 12px BarlowC;
+        color: #fff;
+        background: #000a;
+        padding: 1px 6px;
+        border-radius: 4px;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card" id="card">
+      <div class="title">PODIUM</div>
+      <div id="rows"></div>
+    </div>
+    <div id="status"></div>
+    <script type="module">
+      import {
+        emptyState,
+        reduce,
+        rows,
+        isEmpty,
+        unwrap,
+      } from './podium-core.js';
+
+      const q = new URLSearchParams(location.search);
+      const WS_URL = q.get('ws') || 'ws://127.0.0.1:8080/';
+      const HIDE_EMPTY = q.get('empty') === 'hide';
+      const OPEN_TEXT = q.get('open') || 'up for grabs';
+      const DEBUG = q.get('debug') === '1';
+      const FETCH_ACTION = 'Podium - Fetch';
+
+      const statusEl = document.getElementById('status');
+      if (DEBUG) statusEl.style.display = 'block';
+      const status = (s) => (statusEl.textContent = s);
+
+      let state = emptyState();
+
+      function render(freshPlace) {
+        const box = document.getElementById('rows');
+        box.replaceChildren(
+          ...rows(state).map((r) => {
+            const row = document.createElement('div');
+            row.className = `row p${r.place}${r.user ? '' : ' open'}${r.place === freshPlace ? ' fresh' : ''}`;
+            const chip = document.createElement('div');
+            chip.className = 'chip';
+            chip.textContent = r.label;
+            const av = document.createElement('div');
+            av.className = 'avatar';
+            if (r.user && r.user.avatar)
+              av.style.backgroundImage = `url("${encodeURI(r.user.avatar)}")`;
+            const name = document.createElement('div');
+            name.className = 'name';
+            name.textContent = r.user ? r.user.display : OPEN_TEXT;
+            row.append(chip, av, name);
+            return row;
+          }),
+        );
+        document
+          .getElementById('card')
+          .classList.toggle('hidden', HIDE_EMPTY && isEmpty(state));
+        if (freshPlace) setTimeout(() => render(), 4000);
+      }
+
+      function apply(payload) {
+        state = reduce(state, payload);
+        render(payload.type === 'claim' ? Number(payload.place) : 0);
+      }
+
+      let ws;
+      let backoff = 1000;
+      const send = (obj) =>
+        ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
+      function connect() {
+        status('connecting');
+        ws = new WebSocket(WS_URL);
+        ws.onopen = () => {
+          backoff = 1000;
+          status('connected');
+          send({
+            request: 'Subscribe',
+            id: 'dz-podium-sub',
+            events: { General: ['Custom'] },
+          });
+          // DoAction only answers {"status":"ok"}; the podium comes back as a broadcast.
+          send({
+            request: 'DoAction',
+            id: 'dz-podium-fetch',
+            action: { name: FETCH_ACTION },
+            args: {},
+          });
+        };
+        ws.onmessage = (e) => {
+          let m;
+          try {
+            m = JSON.parse(e.data);
+          } catch {
+            return;
+          }
+          const p = unwrap(m);
+          if (p) {
+            status(`connected | ${p.type}`);
+            apply(p);
+          }
+        };
+        ws.onclose = () => {
+          status(`reconnecting in ${backoff / 1000}s`);
+          setTimeout(connect, backoff);
+          backoff = Math.min(backoff * 2, 10000);
+        };
+        ws.onerror = () => ws.close();
+      }
+
+      render();
+      if (q.get('demo') === '1') {
+        apply({
+          kind: 'dz.podium',
+          type: 'claim',
+          place: 2,
+          podium: [
+            {
+              place: 1,
+              user: { login: 'firstviewer', display: 'FirstViewer' },
+            },
+            {
+              place: 2,
+              user: { login: 'runner_up_42', display: 'Runner_Up_42' },
+            },
+          ],
+        });
+      } else {
+        connect();
+      }
+    </script>
+  </body>
+</html>
