@@ -1,0 +1,16 @@
+{
+  "name": "@dotablaze-tech/stream-podium",
+  "version": "0.0.0",
+  "private": true,
+  "description": "First/Second/Third channel-point podium for the dotablaze stream: Streamer.bot actions and an OBS browser-source overlay.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "nx": {
+    "name": "stream-podium",
+    "tags": [
+      "type:widget"
+    ]
+  }
+}
