@@ -167,6 +167,7 @@
       const status = (s) => (statusEl.textContent = s);
 
       let state = emptyState();
+      let freshTimer = 0;
 
       function render(freshPlace) {
         const box = document.getElementById('rows');
@@ -191,7 +192,8 @@
         document
           .getElementById('card')
           .classList.toggle('hidden', HIDE_EMPTY && isEmpty(state));
-        if (freshPlace) setTimeout(() => render(), 4000);
+        clearTimeout(freshTimer);
+        if (freshPlace) freshTimer = setTimeout(() => render(), 4000);
       }
 
       function apply(payload) {
