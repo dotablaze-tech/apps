@@ -63,12 +63,18 @@ and the page loads its fonts from `../fonts/` in that folder.
      each for First, Second and Third.
    - `Podium - Reset`: trigger **Twitch > General > Stream Online**.
    - `Podium - Fetch`: no trigger.
+   - Put `Podium - Redeem` and `Podium - Reset` in a new **blocking** action queue named
+     `Podium`. Streamer.bot reuses one compiled instance per action, and its `args`, so on the
+     non-blocking Default queue, claims that land together all read the last claim's
+     arguments. A test with three claims fired at once showed all three as the third viewer
+     until the queue was blocking.
 
    Remote install with Streamer.bot closed instead: add the actions to `data\actions.json`.
    Each C# sub-action is `type` 99999 with `byteCode` set to the base64 source. The
    Reward Redemption trigger is type 112 with a `rewardId`. Stream Online is type 154 (both
    values are from `Streamer.bot.Common.dll` 1.0.7). The reward ids are in
-   `data\twitch_rewards.json`.
+   `data\twitch_rewards.json`. The queue is `{"id","name":"Podium","blocking":true}` in
+   `queues`, with each action's `queue` set to that id.
 
 3. OBS: add one browser source named `Podium`, URL
    `http://127.0.0.1:7474/clipso/podium/index.html`, 400x220, **Shutdown source when not
