@@ -13,6 +13,10 @@ public class CPHInline
     // (Streamer.bot started after going live).
     static readonly TimeSpan MaxAge = TimeSpan.FromHours(12);
 
+    // Actions run concurrently on the default queue, so two claims in the same second would
+    // both read the old podium and the later write would drop the other place.
+    static readonly object Gate = new object();
+
     static readonly string[] Words = { "", "FIRST", "SECOND", "THIRD" };
     static readonly string[] Medals = { "", "\U0001F947", "\U0001F948", "\U0001F949" };
 
@@ -44,33 +48,36 @@ public class CPHInline
         catch (Exception e) { CPH.LogWarn("[Podium] user lookup failed: " + e.Message); }
         if (string.IsNullOrEmpty(display)) display = login ?? "someone";
 
-        JObject podium = Load();
-        // Twitch allows each reward once per stream, so a place that is already taken means
-        // this is a new stream: start a fresh podium.
-        if (podium[place.ToString()] != null) podium = new JObject();
-        podium[place.ToString()] = new JObject
+        lock (Gate)
         {
-            ["login"] = (login ?? display).ToLowerInvariant(),
-            ["display"] = display,
-            ["avatar"] = avatar,
-            ["at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-        };
-        CPH.SetGlobalVar(Key, podium.ToString(Formatting.None), true);
+            JObject podium = Load();
+            // Twitch allows each reward once per stream, so a place that is already taken means
+            // this is a new stream: start a fresh podium.
+            if (podium[place.ToString()] != null) podium = new JObject();
+            podium[place.ToString()] = new JObject
+            {
+                ["login"] = (login ?? display).ToLowerInvariant(),
+                ["display"] = display,
+                ["avatar"] = avatar,
+                ["at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            };
+            CPH.SetGlobalVar(Key, podium.ToString(Formatting.None), true);
 
-        // "silent" is only passed by a manual DoAction, to test or correct the podium without
-        // posting in chat.
-        CPH.TryGetArg("silent", out bool silent);
-        if (!silent)
-            CPH.SendMessage(Medals[place] + " " + display + " was " + Words[place] + "!", true, true);
+            // "silent" is only passed by a manual DoAction, to test or correct the podium without
+            // posting in chat.
+            CPH.TryGetArg("silent", out bool silent);
+            if (!silent)
+                CPH.SendMessage(Medals[place] + " " + display + " was " + Words[place] + "!", true, true);
 
-        var payload = new JObject
-        {
-            ["kind"] = "dz.podium",
-            ["type"] = "claim",
-            ["place"] = place,
-            ["podium"] = ToList(podium),
-        };
-        CPH.WebsocketBroadcastJson(payload.ToString(Formatting.None));
+            var payload = new JObject
+            {
+                ["kind"] = "dz.podium",
+                ["type"] = "claim",
+                ["place"] = place,
+                ["podium"] = ToList(podium),
+            };
+            CPH.WebsocketBroadcastJson(payload.ToString(Formatting.None));
+        }
         return true;
     }
 
