@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.2.1](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.0...clipbot-0.2.1) (2026-12-07)
+
+### Bug Fixes
+
+* **clipbot:** stop seed script sending a trailing newline to Twitch ([1f4a347](https://github.com/dotablaze-tech/apps/commit/1f4a3473ec7559e524ae7a4c32dc8b72e6e05dbb))
+
 ## [0.2.0](https://github.com/dotablaze-tech/apps/compare/clipbot-0.1.0...clipbot-0.2.0) (2026-11-29)
 
 ### Features
