@@ -47,7 +47,8 @@ read -r got_state code <&"$listen_fd"
 [ -n "$code" ] || { echo "no code returned (did you click Authorize?)" >&2; exit 1; }
 
 # Secrets travel by env and stdin, never argv, so the process list cannot show them.
-token_json=$(CS="$client_secret" jq -rn --arg ci "$TWITCH_CLIENT_ID" --arg c "$code" --arg r "$REDIRECT_URI" \
+# jq -j, not -r: a trailing newline lands in the last form field and Twitch rejects the grant.
+token_json=$(CS="$client_secret" jq -jn --arg ci "$TWITCH_CLIENT_ID" --arg c "$code" --arg r "$REDIRECT_URI" \
   '"client_id=\($ci|@uri)&client_secret=\(env.CS|@uri)&code=\($c|@uri)&grant_type=authorization_code&redirect_uri=\($r|@uri)"' |
   curl -sf -X POST https://id.twitch.tv/oauth2/token --data-binary @-) || { echo "token exchange failed" >&2; exit 1; }
 refresh_token=$(jq -r '.refresh_token // empty' <<<"$token_json")
