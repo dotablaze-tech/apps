@@ -26,16 +26,17 @@ func base(extra map[string]string) map[string]string {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	got, err := load(env(base(nil)))
+	got, err := load(env(base(map[string]string{"WHITELISTED_GUILDS": "1"})))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := App{
-		Mode:            ModeProduction,
-		APIPort:         "8080",
-		BotToken:        "tok",
-		DatabaseURL:     "postgres://u:p@localhost:5432/db?sslmode=disable",
-		GuildConfigFile: DefaultGuildConfigFile,
+		Mode:              ModeLocal,
+		WhitelistedGuilds: []string{"1"},
+		APIPort:           "8080",
+		BotToken:          "tok",
+		DatabaseURL:       "postgres://u:p@localhost:5432/db?sslmode=disable",
+		GuildConfigFile:   DefaultGuildConfigFile,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -67,6 +68,7 @@ func TestLoadOverrides(t *testing.T) {
 func TestLoadBuildsDSNFromPartsAndIgnoresJDBCURL(t *testing.T) {
 	got, err := load(env(map[string]string{
 		"DISCORD_BOT_TOKEN": "tok",
+		"MODE":              "production",
 		"DATABASE_URL":      "jdbc:postgresql://elsewhere:5432/x",
 		"DATABASE_HOST":     "db.example",
 		"DATABASE_NAME":     "dotablazetech_non",
@@ -92,7 +94,9 @@ func TestLoadErrors(t *testing.T) {
 		"non without whitelist":    {base(map[string]string{"MODE": "non"}), "WHITELISTED_GUILDS"},
 		"local with blank entries": {base(map[string]string{"MODE": "local", "WHITELISTED_GUILDS": " , "}), "WHITELISTED_GUILDS"},
 		"bad debug":                {base(map[string]string{"DEBUG": "yes please"}), "DEBUG"},
-		"no database":              {base(map[string]string{"DATABASE_URL": ""}), "DATABASE_HOST"},
+		"no database":              {base(map[string]string{"MODE": "production", "DATABASE_URL": ""}), "DATABASE_HOST"},
+		// A local run with a shared token must not act in every guild.
+		"default without whitelist": {base(nil), "WHITELISTED_GUILDS"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

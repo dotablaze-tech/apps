@@ -63,7 +63,9 @@ func load(getenv func(string) string) (App, error) {
 		return fallback
 	}
 	a := App{
-		Mode:               Mode(or("MODE", string(ModeProduction))),
+		// Production is never the default: there an empty allowlist means every
+		// guild the bot is in, and commands are overwritten globally.
+		Mode:               Mode(or("MODE", string(ModeLocal))),
 		APIPort:            or("API_PORT", "8080"),
 		BotToken:           getenv("DISCORD_BOT_TOKEN"),
 		GuildConfigFile:    or("GUILD_CONFIG_FILE", DefaultGuildConfigFile),

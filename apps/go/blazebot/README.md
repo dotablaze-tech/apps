@@ -9,7 +9,7 @@ welcome messages with auto-roles, XP levels, Twitch go-live alerts, the Live rol
 | Env                    | Purpose                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------- |
 | `DISCORD_BOT_TOKEN`    | Required                                                                        |
-| `MODE`                 | `production` (default), `non` or `local`                                        |
+| `MODE`                 | `local` (default), `non` or `production`                                        |
 | `WHITELISTED_GUILDS`   | Comma-separated guild IDs. Enforced whenever set; required outside `production` |
 | `DATABASE_URL`         | A `postgres://` DSN. Any other form (such as `jdbc:`) is ignored                |
 | `DATABASE_HOST`        | With the next four, used instead (TLS required) when there is no `postgres://`  |
