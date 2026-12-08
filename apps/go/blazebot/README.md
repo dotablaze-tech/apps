@@ -261,8 +261,9 @@ go run ./apps/go/blazebot
 
 Run those from the workspace root. The schema is created on boot.
 
-- `GET /liveness`: 200 while the process runs, including during migrations.
-- `GET /readiness`: 200 once the gateway has sent READY and the database answers.
+- `GET /liveness`: 200 while the process runs, including during migrations. 503 once the Discord gateway has been lost
+  for more than 15 minutes, so the pod restarts instead of staying up offline.
+- `GET /readiness`: 200 once the gateway has sent READY, while it is connected and the database answers.
 - `main healthcheck`: the container's HEALTHCHECK.
 
 ## Adding a module

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,4 +86,45 @@ func TestServeStopsWhenContextEnds(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not stop")
 	}
+}
+
+func TestGatewayLossFailsReadinessAtOnceAndLivenessAfterMaxDown(t *testing.T) {
+	s := New(quiet())
+	s.SetDB(&pinger{})
+	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	var up atomic.Bool
+	s.SetGateway(up.Load)
+	r := bot.NewRouter(config.App{WhitelistedGuilds: []string{"1"}}, quiet())
+	bot.On(r, s.OnReady)
+	want := func(when string, readiness, liveness int) {
+		t.Helper()
+		if got := status(t, s, "/readiness"); got != readiness {
+			t.Fatalf("%s: readiness %d, want %d", when, got, readiness)
+		}
+		if got := status(t, s, "/liveness"); got != liveness {
+			t.Fatalf("%s: liveness %d, want %d", when, got, liveness)
+		}
+	}
+
+	// Startup takes as long as it takes; only a lost connection counts.
+	now = now.Add(maxDown + time.Minute)
+	want("before READY", http.StatusServiceUnavailable, http.StatusOK)
+
+	up.Store(true)
+	r.Dispatch(t.Context(), &discordgo.Ready{})
+	want("connected", http.StatusOK, http.StatusOK)
+
+	up.Store(false)
+	want("just lost", http.StatusServiceUnavailable, http.StatusOK)
+	now = now.Add(maxDown)
+	want("lost for maxDown", http.StatusServiceUnavailable, http.StatusOK)
+	now = now.Add(time.Second)
+	want("lost past maxDown", http.StatusServiceUnavailable, http.StatusServiceUnavailable)
+
+	up.Store(true)
+	want("reconnected", http.StatusOK, http.StatusOK)
+	up.Store(false)
+	now = now.Add(time.Minute)
+	want("lost again, clock restarted", http.StatusServiceUnavailable, http.StatusOK)
 }
