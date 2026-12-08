@@ -197,6 +197,10 @@ and the failure is logged once.
 
 The bot needs Manage Roles, and its own role must sit above this one.
 
+Because the bot strips the role from everyone else, it refuses to manage one that is `@everyone` (the guild ID), is
+managed by an integration or bot, or grants any permission. It logs an error and leaves the module off for that guild
+until the role is fixed. The role is checked when the guild loads and again whenever it is edited.
+
 ### `audit`: the server logs
 
 Posts one embed per event to each log channel: joins, leaves and kicks, role and nickname changes, bans, message edits
