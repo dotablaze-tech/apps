@@ -33,6 +33,9 @@ The Discord application needs the Server Members, Presence and Message Content p
 Declarative and not secret: which features are on in which guild. Postgres holds state only. Every guild, channel and
 role ID is a **string**.
 
+Each module reads its section once at startup. A section that does not decode, including one with a key the module does
+not know, is logged as an error and leaves that module off for the guild; the rest of the bot keeps running.
+
 ```json
 {
   "guilds": {

@@ -54,6 +54,8 @@ type guildConfig struct {
 type module struct {
 	d     bot.Deps
 	store Store
+	// cfgs holds each configured guild's settings, decoded once by Init.
+	cfgs map[string]guildConfig
 
 	// mu keeps catch-up sequential and guards attempts.
 	mu sync.Mutex
@@ -86,6 +88,20 @@ func (w *module) Init(r *bot.Router, d bot.Deps) error {
 		}
 		w.store = NewSQLStore(d.DB)
 	}
+	w.cfgs = map[string]guildConfig{}
+	for _, id := range d.Guilds.IDs() {
+		if id == "" || !d.Cfg.GuildAllowed(id) {
+			continue
+		}
+		cfg := guildConfig{Template: defaultTemplate}
+		ok, err := d.Guilds.Section(id, "welcome", &cfg)
+		if err != nil {
+			d.Log.Error("guild config", "error", err)
+		}
+		if ok {
+			w.cfgs[id] = cfg
+		}
+	}
 	bot.On(r, w.onJoin)
 	bot.On(r, w.onUpdate)
 	bot.On(r, w.onGuildCreate)
@@ -103,14 +119,7 @@ func (w *module) Init(r *bot.Router, d bot.Deps) error {
 }
 
 func (w *module) config(guildID string) (guildConfig, bool) {
-	if guildID == "" {
-		return guildConfig{}, false
-	}
-	cfg := guildConfig{Template: defaultTemplate}
-	ok, err := w.d.Guilds.Section(guildID, "welcome", &cfg)
-	if err != nil {
-		w.d.Log.Error("guild config", "error", err)
-	}
+	cfg, ok := w.cfgs[guildID]
 	return cfg, ok
 }
 

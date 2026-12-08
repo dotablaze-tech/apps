@@ -57,6 +57,8 @@ type Options struct {
 type module struct {
 	opts Options
 	d    bot.Deps
+	// cfgs holds each configured guild's settings, decoded once by Init.
+	cfgs map[string]settings
 
 	// Backfills outlive the guild event that starts them; these track them so
 	// shutdown can wait before the database closes. mu guards the other two.
@@ -89,6 +91,20 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 		m.opts.IntN = rand.IntN
 	}
 	m.d = d
+	m.cfgs = map[string]settings{}
+	for _, id := range d.Guilds.IDs() {
+		if id == "" || !d.Cfg.GuildAllowed(id) {
+			continue
+		}
+		cfg := settings{LevelupMessage: defaultMessage}
+		ok, err := d.Guilds.Section(id, section, &cfg)
+		if err != nil {
+			d.Log.Error("guild config", "error", err)
+		}
+		if ok {
+			m.cfgs[id] = cfg
+		}
+	}
 	bot.On(r, m.onMessage)
 	bot.On(r, m.onGuildCreate)
 	m.commands(r)
@@ -96,11 +112,7 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 }
 
 func (m *module) settings(guildID string) (settings, bool) {
-	cfg := settings{LevelupMessage: defaultMessage}
-	ok, err := m.d.Guilds.Section(guildID, section, &cfg)
-	if err != nil {
-		m.d.Log.Error("guild config", "error", err)
-	}
+	cfg, ok := m.cfgs[guildID]
 	return cfg, ok
 }
 

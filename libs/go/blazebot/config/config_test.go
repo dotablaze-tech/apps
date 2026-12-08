@@ -139,7 +139,7 @@ type auditCfg struct {
 
 const guildsJSON = `{"guilds":{
 	"2":{"levels":{}},
-	"1":{"audit":{"channel_id":"c1"},"welcome":null,"bad":{"keep":"many"}}
+	"1":{"audit":{"channel_id":"c1"},"welcome":null,"bad":{"keep":"many"},"typo":{"chanel_id":"c1"}}
 }}`
 
 func TestSection(t *testing.T) {
@@ -163,6 +163,10 @@ func TestSection(t *testing.T) {
 	ok, err = g.Section("1", "bad", &auditCfg{})
 	if ok || err == nil || !strings.Contains(err.Error(), "bad") {
 		t.Fatalf("malformed section: ok=%v err=%v", ok, err)
+	}
+	ok, err = g.Section("1", "typo", &auditCfg{})
+	if ok || err == nil || !strings.Contains(err.Error(), "chanel_id") {
+		t.Fatalf("unknown key: ok=%v err=%v", ok, err)
 	}
 }
 
