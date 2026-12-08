@@ -99,9 +99,12 @@ jobs:
       - name: Setup Base and SHAs for 'nx affected'
         uses: nrwl/nx-set-shas@v5
       # build-image copies dist/ into the image, so the build must run in
-      # this job rather than in check.
+      # this job rather than in check. Every app is built: affected is decided
+      # per target from its inputs, so a change outside an app's Go sources
+      # (a script, a README) versions and images it without marking its build
+      # affected.
       - name: Run Build
-        run: npx nx affected -t build
+        run: npx nx run-many -t build
       - name: Run Version Upgrades
         run: |
           git config --global user.email "actions@github.com"
