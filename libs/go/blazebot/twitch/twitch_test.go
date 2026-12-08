@@ -24,6 +24,7 @@ type memStore struct {
 	rows    map[[2]string]record
 	getErr  error
 	saveErr error
+	saves   int
 }
 
 func newMemStore() *memStore { return &memStore{rows: map[[2]string]record{}} }
@@ -40,6 +41,7 @@ func (s *memStore) Save(_ context.Context, guildID string, r record) error {
 	if s.saveErr != nil {
 		return s.saveErr
 	}
+	s.saves++
 	s.rows[[2]string{guildID, r.BroadcasterID}] = r
 	return nil
 }
@@ -248,22 +250,113 @@ func TestSameStreamReturningAfterABlipDoesNotRepost(t *testing.T) {
 	}
 }
 
-func TestANewStreamPostsAgain(t *testing.T) {
+func TestANewStreamAfterTheResumeWindowPostsAgain(t *testing.T) {
 	h := newHarness(t)
 	h.api.goLive("dotablaze", "Dotablaze", "42")
 	h.poll()
 	h.api.goOffline("dotablaze")
 	h.poll()
+	h.gw.Advance(16 * time.Minute)
 	h.api.goLive("dotablaze", "Dotablaze", "43")
 	h.poll()
 	h.wantSends(2)
 
 	// A restart can be missed entirely between two polls.
+	h.gw.Advance(time.Hour)
 	h.api.goLive("dotablaze", "Dotablaze", "44")
 	h.poll()
 	h.wantSends(3)
 	if h.row().StreamID != "44" || h.row().MessageID != "fake-3" {
 		t.Fatalf("row %+v", h.row())
+	}
+}
+
+func TestANewStreamIDWithinFifteenMinutesIsTheSameSession(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.gw.Advance(30 * time.Minute)
+	h.poll()
+	h.api.goOffline("dotablaze")
+	h.poll()
+	h.gw.Advance(14 * time.Minute)
+	h.api.goLive("dotablaze", "Dotablaze", "43")
+	h.poll()
+
+	h.wantSends(1)
+	if got := h.row(); !got.Live || got.StreamID != "43" || got.MessageID != "fake-1" {
+		t.Fatalf("row %+v", got)
+	}
+
+	h.poll()
+	h.wantSends(1)
+}
+
+func TestALiveStreamRefreshesItsLastSeenTimeEveryFewMinutes(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	for range 4 {
+		h.gw.Advance(time.Minute)
+		h.poll()
+	}
+	if h.store.saves != 1 {
+		t.Fatalf("saved %d times in the first four minutes", h.store.saves)
+	}
+	h.gw.Advance(time.Minute)
+	h.poll()
+	if h.store.saves != 2 || !h.row().LastSeen.Equal(h.gw.Now()) {
+		t.Fatalf("saves %d, row %+v", h.store.saves, h.row())
+	}
+}
+
+func TestAStreamRestartedBetweenTwoPollsIsTheSameSession(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.gw.Advance(time.Minute)
+	h.api.goLive("dotablaze", "Dotablaze", "43")
+	h.poll()
+
+	h.wantSends(1)
+	if h.row().StreamID != "43" {
+		t.Fatalf("row %+v", h.row())
+	}
+}
+
+func TestTheResumeWindowRunsFromTheLastTimeTheStreamWasSeen(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	for range 4 {
+		h.gw.Advance(10 * time.Minute)
+		h.poll()
+	}
+	h.api.goOffline("dotablaze")
+	h.gw.Advance(10 * time.Minute)
+	h.poll()
+	h.gw.Advance(10 * time.Minute)
+	h.api.goLive("dotablaze", "Dotablaze", "43")
+	h.poll()
+
+	h.wantSends(2)
+}
+
+func TestARestartInsideTheResumeWindowStaysQuiet(t *testing.T) {
+	h := newHarness(t)
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.poll()
+	h.api.goOffline("dotablaze")
+	h.poll()
+
+	restarted := start(t, oneGuild, creds, h.api, h.store)
+	restarted.gw.Advance(5 * time.Minute)
+	h.api.goLive("dotablaze", "Dotablaze", "43")
+	restarted.poll()
+
+	restarted.wantSends(0)
+	if got := h.row(); !got.Live || got.StreamID != "43" {
+		t.Fatalf("row %+v", got)
 	}
 }
 

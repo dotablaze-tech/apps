@@ -22,7 +22,14 @@ const (
 	styleFull    = "full"
 	styleCompact = "compact"
 
-	pollInterval   = time.Minute
+	pollInterval = time.Minute
+	// A stream that returns under a new ID inside this window is the same
+	// session: a weak mobile signal drops the stream and Twitch restarts it.
+	resumeWindow = 15 * time.Minute
+	// lastSeenEvery is how stale the stored last-seen time may get while a
+	// stream stays live, so a live stream costs a write every few minutes
+	// rather than every poll. The resume window is then 10 to 15 minutes.
+	lastSeenEvery  = 5 * time.Minute
 	requestTimeout = 10 * time.Second
 )
 
@@ -196,12 +203,21 @@ func (m *module) update(ctx context.Context, sub subscription, u user, s stream,
 		}
 	}
 
+	now := m.d.Now()
 	next := prev
 	switch {
 	case !isLive:
 		next.Live = false
 	case s.ID == prev.StreamID:
 		next.Live, next.Login = true, sub.Login
+		if now.Sub(prev.LastSeen) >= lastSeenEvery {
+			next.LastSeen = now
+		}
+	case prev.StreamID != "" && now.Sub(prev.LastSeen) < resumeWindow:
+		next.Live, next.Login, next.LastSeen, next.StreamID = true, sub.Login, now, s.ID
+		if !prev.Live {
+			log.Info("stream resumed; keeping the earlier alert", "stream", s.ID)
+		}
 	default:
 		msg, err := m.post(ctx, sub, u, s)
 		if err != nil {
@@ -217,6 +233,7 @@ func (m *module) update(ctx context.Context, sub subscription, u user, s stream,
 			ChannelID:     sub.ChannelID,
 			MessageID:     msg.ID,
 			StartedAt:     s.StartedAt,
+			LastSeen:      now,
 		})
 		log.Info("posted go-live alert", "stream", s.ID, "channel", sub.ChannelID)
 		return

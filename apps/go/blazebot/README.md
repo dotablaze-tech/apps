@@ -152,6 +152,12 @@ Delivery is at least once, because a missed alert is worse than a rare duplicate
 bot crashes between sending and saving, or if a send times out after Discord accepted it. A stream already live at the
 first deploy is announced once, so cut over from the old bot while the channels are offline.
 
+A stream that drops and returns under a new Twitch stream ID within 15 minutes of when it was last seen live (a weak
+mobile signal does this) is the same session: the earlier alert stays, with its start time, nothing is posted and the
+role is not pinged again. The last-seen time is refreshed every 5 minutes, so in practice the window is 10 to 15
+minutes. The last-seen time is stored with the stream state, so a bot restart inside the window stays quiet too. The first
+poll after this change reads the old rows' last write as the last-seen time.
+
 The `full` alert shows the brand banner (built into the binary) as the embed image and the Twitch stream preview as its
 thumbnail; if Discord refuses the upload with a 403, the alert is posted without the banner. `compact` has no art.
 

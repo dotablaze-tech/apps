@@ -51,6 +51,7 @@ func TestSQLStoreAgainstPostgres(t *testing.T) {
 		if !got.StartedAt.IsZero() {
 			got.StartedAt = got.StartedAt.UTC()
 		}
+		got.LastSeen = got.LastSeen.UTC()
 		return got
 	}
 	if got := get(); got != (record{}) {
@@ -58,7 +59,8 @@ func TestSQLStoreAgainstPostgres(t *testing.T) {
 	}
 
 	want := record{BroadcasterID: "100", Login: "dotablaze", Live: true, StreamID: "42", ChannelID: "10",
-		MessageID: "99", StartedAt: time.Date(2026, 11, 29, 8, 38, 0, 0, time.UTC)}
+		MessageID: "99", StartedAt: time.Date(2026, 11, 29, 8, 38, 0, 0, time.UTC),
+		LastSeen: time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)}
 	for _, login := range []string{"dotablaze", "renamed"} {
 		want.Login = login
 		if err := s.Save(ctx, guild, want); err != nil {
