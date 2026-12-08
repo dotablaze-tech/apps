@@ -2,6 +2,7 @@ package twitch
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -170,17 +171,43 @@ func TestUserIsFetchedOncePerLogin(t *testing.T) {
 	}
 }
 
-func TestUserFailuresAreNotCached(t *testing.T) {
+func TestAnUnknownUserIsAskedAboutOnlyHourly(t *testing.T) {
 	f := newFakeTwitch(t)
 	f.unknown["ghost"] = true
-	h := newTestHelix(f, &clock{})
+	c := &clock{}
+	h := newTestHelix(f, c)
 
-	if _, err := h.user(context.Background(), "ghost"); err == nil {
-		t.Fatal("expected error for unknown user")
+	for range 3 {
+		if _, err := h.user(context.Background(), "ghost"); !errors.Is(err, errUserNotFound) {
+			t.Fatalf("err %v", err)
+		}
 	}
+	if len(f.userCalls) != 1 {
+		t.Fatalf("calls %d", len(f.userCalls))
+	}
+
 	f.unknown["ghost"] = false
 	f.users["ghost"] = user{DisplayName: "Ghost"}
+	c.t = c.t.Add(time.Hour - time.Second)
+	if _, err := h.user(context.Background(), "ghost"); !errors.Is(err, errUserNotFound) {
+		t.Fatalf("err %v", err)
+	}
+	c.t = c.t.Add(time.Second)
 	if u, err := h.user(context.Background(), "ghost"); err != nil || u.DisplayName != "Ghost" {
+		t.Fatalf("user %+v err %v", u, err)
+	}
+}
+
+func TestUserRequestFailuresAreNotCached(t *testing.T) {
+	f := newFakeTwitch(t)
+	f.usersStatus = http.StatusInternalServerError
+	h := newTestHelix(f, &clock{})
+
+	if _, err := h.user(context.Background(), "dotablaze"); err == nil {
+		t.Fatal("expected an error")
+	}
+	f.usersStatus = 0
+	if u, err := h.user(context.Background(), "dotablaze"); err != nil || u.ID == "" {
 		t.Fatalf("user %+v err %v", u, err)
 	}
 }

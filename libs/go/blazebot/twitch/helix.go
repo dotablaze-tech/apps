@@ -23,7 +23,12 @@ const (
 	// How long before expiry a token is replaced.
 	tokenMargin = time.Minute
 	maxBody     = 1 << 20
+	// How long a login Twitch does not know is left alone, so a typo does not
+	// cost a request on every poll.
+	missingRetry = time.Hour
 )
+
+var errUserNotFound = errors.New("twitch user not found")
 
 type stream struct {
 	ID          string    `json:"id"`
@@ -57,6 +62,8 @@ type helix struct {
 	token   string
 	expires time.Time
 	users   map[string]user
+	// missing holds, per unknown login, when to ask Twitch again.
+	missing map[string]time.Time
 }
 
 func newHelix(clientID, secret string, client *http.Client, tokenURL, apiURL string, now func() time.Time) *helix {
@@ -68,6 +75,7 @@ func newHelix(clientID, secret string, client *http.Client, tokenURL, apiURL str
 		client:   client,
 		now:      now,
 		users:    map[string]user{},
+		missing:  map[string]time.Time{},
 	}
 }
 
@@ -90,10 +98,15 @@ func (h *helix) streams(ctx context.Context, logins []string) (map[string]stream
 	return live, nil
 }
 
-// user returns login's profile, fetched once per process.
+// user returns login's profile, fetched once per process. A login Twitch does
+// not know fails with errUserNotFound and is asked about again only after
+// missingRetry.
 func (h *helix) user(ctx context.Context, login string) (user, error) {
 	if u, ok := h.users[login]; ok {
 		return u, nil
+	}
+	if retryAt, ok := h.missing[login]; ok && h.now().Before(retryAt) {
+		return user{}, errUserNotFound
 	}
 	var out struct {
 		Data []user `json:"data"`
@@ -102,8 +115,10 @@ func (h *helix) user(ctx context.Context, login string) (user, error) {
 		return user{}, err
 	}
 	if len(out.Data) == 0 {
-		return user{}, fmt.Errorf("twitch user %q not found", login)
+		h.missing[login] = h.now().Add(missingRetry)
+		return user{}, errUserNotFound
 	}
+	delete(h.missing, login)
 	h.users[login] = out.Data[0]
 	return out.Data[0], nil
 }

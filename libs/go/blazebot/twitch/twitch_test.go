@@ -523,6 +523,35 @@ func TestFailedUserLookupChangesNothingAndIsRetried(t *testing.T) {
 	h.wantSends(1)
 }
 
+func TestAnUnknownLoginCostsOneLookupAndOneWarningPerHour(t *testing.T) {
+	h := newHarness(t)
+	warnings := 0
+	h.m.d.Log = slog.New(onLog{slog.DiscardHandler, func(message string) {
+		if strings.Contains(message, "does not know") {
+			warnings++
+		}
+	}})
+	h.api.set(func() { h.api.unknown["dotablaze"] = true })
+	for range 5 {
+		h.poll()
+	}
+	if len(h.api.userCalls) != 1 || warnings != 1 {
+		t.Fatalf("lookups %d, warnings %d", len(h.api.userCalls), warnings)
+	}
+
+	h.gw.Advance(time.Hour)
+	h.poll()
+	if len(h.api.userCalls) != 2 || warnings != 1 {
+		t.Fatalf("lookups %d, warnings %d", len(h.api.userCalls), warnings)
+	}
+
+	h.api.set(func() { h.api.unknown["dotablaze"] = false })
+	h.api.goLive("dotablaze", "Dotablaze", "42")
+	h.gw.Advance(time.Hour)
+	h.poll()
+	h.wantSends(1)
+}
+
 func TestGuildsOutsideTheAllowlistAreNotPolled(t *testing.T) {
 	cfg := creds
 	cfg.WhitelistedGuilds = []string{"2"}

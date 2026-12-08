@@ -59,6 +59,9 @@ type module struct {
 	// unsaved holds records the store refused, so that a database that cannot
 	// be written does not mean a new post on every poll.
 	unsaved map[[2]string]record
+	// notFound holds logins already warned about, so the warning is not
+	// repeated every time the hourly re-check fails.
+	notFound map[string]bool
 }
 
 // New returns the Twitch alerts module. It reads the "twitch" guild config
@@ -69,6 +72,7 @@ func New() bot.Module {
 		apiURL:   defaultAPIURL,
 		interval: pollInterval,
 		unsaved:  map[[2]string]record{},
+		notFound: map[string]bool{},
 	}
 }
 
@@ -180,10 +184,18 @@ func (m *module) poll(ctx context.Context) {
 			return
 		}
 		u, err := m.helix.user(ctx, sub.Login)
+		if errors.Is(err, errUserNotFound) {
+			if !m.notFound[sub.Login] {
+				m.notFound[sub.Login] = true
+				m.d.Log.Warn("Twitch does not know this login; checking again hourly", "login", sub.Login)
+			}
+			continue
+		}
 		if err != nil {
 			m.d.Log.Warn("look up Twitch user", "login", sub.Login, "error", err)
 			continue
 		}
+		delete(m.notFound, sub.Login)
 		s, isLive := live[sub.Login]
 		m.update(ctx, sub, u, s, isLive)
 	}
