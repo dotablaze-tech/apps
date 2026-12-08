@@ -42,7 +42,9 @@ func LoadGuilds(path string) (*Guilds, error) {
 }
 
 // Section decodes the named section of a guild into v. Fields the section
-// omits keep the values v already holds, so callers can preset defaults.
+// omits keep the values v already holds, so callers can preset defaults. A
+// key v has no field for is an error, so a misspelt setting is reported rather
+// than silently left at its default.
 //
 // ok is false when the guild or section is absent or null, which means the
 // module is off for that guild, and also when decoding fails.
@@ -54,7 +56,9 @@ func (g *Guilds) Section(guildID, name string, v any) (ok bool, err error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return false, nil
 	}
-	if err := json.Unmarshal(raw, v); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
 		return false, fmt.Errorf("guild %s section %q: %w", guildID, name, err)
 	}
 	return true, nil
