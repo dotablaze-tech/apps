@@ -2,6 +2,19 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.5.1](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.5.0...go-blazebot-0.5.1) (2026-12-08)
+
+### Bug Fixes
+
+* **blazebot:** default MODE to local ([0928de6](https://github.com/dotablaze-tech/apps/commit/0928de66a92a6210ea5e844d591c62413c426954))
+* **blazebot:** drop events dispatched after shutdown began ([3ee9482](https://github.com/dotablaze-tech/apps/commit/3ee94827206cf47cc80204dc0ad1db980e4a47ac))
+* **blazebot:** refuse a Live role the bot must not strip ([acdb9df](https://github.com/dotablaze-tech/apps/commit/acdb9dfde19004b55e106df9bb41068de98aed1f))
+* **blazebot:** reject unknown guild config keys and read sections at boot ([7877722](https://github.com/dotablaze-tech/apps/commit/7877722bdbae80b92e53cdf4d327bdc40c388ea8))
+* **blazebot:** report a lost gateway in the probes ([2ba4eda](https://github.com/dotablaze-tech/apps/commit/2ba4eda757752a13cb5b830aa37415f5d9c2d681))
+* **blazebot:** stop polling for Twitch logins that do not exist ([c72ec43](https://github.com/dotablaze-tech/apps/commit/c72ec43ea133c271f00baa8bf35f9abedd6ae1cb))
+* **blazebot:** treat a stream back within 15 minutes as the same session ([394761d](https://github.com/dotablaze-tech/apps/commit/394761d3ec1b7e98a464ce8a5d57c66a8b0371be))
+* **blazebot:** warn when a compact subscription sets ping_role_id ([1af314b](https://github.com/dotablaze-tech/apps/commit/1af314b756368e7a5fa23283caaedaa5c6e8207a))
+
 ## [0.5.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.4.0...go-blazebot-0.5.0) (2026-12-08)
 
 ### Features
