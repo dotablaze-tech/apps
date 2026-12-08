@@ -12,7 +12,7 @@
         "outputPath": "../../../dist/apps/go/meowbot/main"
       },
       "cache": true,
-      "inputs": ["golang"],
+      "inputs": ["golang", "^golang"],
       "outputs": ["{workspaceRoot}/dist/{projectRoot}*"]
     },
     "serve": {
@@ -29,7 +29,7 @@
         "race": true
       },
       "cache": true,
-      "inputs": ["golang"]
+      "inputs": ["golang", "^golang"]
     },
     "lint": {
       "executor": "@nx-go/nx-go:lint",

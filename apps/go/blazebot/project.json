@@ -12,7 +12,7 @@
         "outputPath": "../../../dist/apps/go/blazebot/main"
       },
       "cache": true,
-      "inputs": ["golang"],
+      "inputs": ["golang", "^golang"],
       "outputs": ["{workspaceRoot}/dist/{projectRoot}*"]
     },
     "serve": {
@@ -26,7 +26,7 @@
     "test": {
       "executor": "@nx-go/nx-go:test",
       "cache": true,
-      "inputs": ["golang"]
+      "inputs": ["golang", "^golang"]
     },
     "lint": {
       "executor": "@nx-go/nx-go:lint",
