@@ -180,6 +180,9 @@ thumbnail; if Discord refuses the upload with a 403, the alert is posted without
 The bot needs View Channel, Send Messages, Embed Links and Attach Files (for the banner) there, and permission to mention the ping role (a mentionable
 role, or Mention Everyone).
 
+A login Twitch does not know is logged once and looked up again hourly (or at the next restart); until then it costs no
+request.
+
 ### `live`: Live role
 
 Members have the role while their Discord presence shows them streaming. Bots are skipped.
