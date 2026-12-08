@@ -111,6 +111,13 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 		return err
 	}
 	bot.On(router, health.OnReady)
+	health.SetGateway(func() bool {
+		// discordgo sets DataReady after each acknowledged heartbeat and clears
+		// it when the connection closes.
+		sess.RLock()
+		defer sess.RUnlock()
+		return sess.DataReady
+	})
 	sess.AddHandler(router.Handler(ctx))
 
 	if err := sess.Open(); err != nil {
