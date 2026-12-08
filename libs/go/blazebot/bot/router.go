@@ -30,6 +30,11 @@ type Router struct {
 	handlers map[reflect.Type][]handler
 	commands []*discordgo.ApplicationCommand
 	byName   map[string]func(context.Context, *discordgo.InteractionCreate)
+
+	// mu orders each Dispatch's Add against Stop, so none starts once Stop
+	// has begun waiting.
+	mu       sync.Mutex
+	stopped  bool
 	inflight sync.WaitGroup
 }
 
@@ -84,7 +89,9 @@ func (r *Router) Handler(ctx context.Context) func(*discordgo.Session, interface
 // Ready and the state cache still list every guild the bot is in, so code
 // iterating them must check config.App.GuildAllowed itself.
 func (r *Router) Dispatch(ctx context.Context, event any) {
-	r.inflight.Add(1)
+	if !r.enter() {
+		return
+	}
 	defer r.inflight.Done()
 	// discordgo also emits every payload as a raw *Event, which has no guild
 	// ID to filter on and would carry disallowed guilds past the allowlist.
@@ -135,9 +142,28 @@ func (r *Router) safe(event any, fn func()) {
 	fn()
 }
 
-// Wait blocks until every Dispatch in progress has returned. Call it after
-// the gateway is closed, before closing what handlers use (the database).
-func (r *Router) Wait() { r.inflight.Wait() }
+// enter counts a Dispatch in, unless Stop has been called. discordgo runs each
+// handler on a goroutine of its own, which can start after the gateway is
+// closed.
+func (r *Router) enter() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped {
+		return false
+	}
+	r.inflight.Add(1)
+	return true
+}
+
+// Stop drops every later Dispatch and blocks until those in progress have
+// returned. Call it after the gateway is closed, before closing what handlers
+// use (the database).
+func (r *Router) Stop() {
+	r.mu.Lock()
+	r.stopped = true
+	r.mu.Unlock()
+	r.inflight.Wait()
+}
 
 // RegisterCommands overwrites the application's commands with the registered
 // ones: per guild when an allowlist is set, which takes effect at once,
