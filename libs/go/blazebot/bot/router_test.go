@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -248,8 +249,40 @@ func TestDispatchDropsGuildlessInteractions(t *testing.T) {
 	var ran bool
 	r.Command(&discordgo.ApplicationCommand{Name: "x"}, func(context.Context, *discordgo.InteractionCreate) { ran = true })
 	r.Dispatch(context.Background(), command("", "x", discordgo.InteractionApplicationCommand))
-	r.Wait()
+	r.Stop()
 	if ran {
 		t.Fatal("a DM interaction reached the command")
+	}
+}
+
+// discordgo starts each handler on its own goroutine, so one can arrive after
+// the gateway closed and Stop began; it must not run against a closed database.
+func TestStopWaitsForHandlersAndDropsLaterDispatches(t *testing.T) {
+	r := bot.NewRouter(config.App{}, slog.New(slog.DiscardHandler))
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	bot.On(r, func(context.Context, *discordgo.GuildCreate) {
+		entered <- struct{}{}
+		<-release
+	})
+	event := &discordgo.GuildCreate{Guild: &discordgo.Guild{}}
+	go r.Dispatch(context.Background(), event)
+	<-entered
+
+	stopped := make(chan struct{})
+	go func() {
+		r.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned while a handler was running")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+
+	r.Dispatch(context.Background(), event)
+	if len(entered) != 0 {
+		t.Fatal("a Dispatch after Stop ran its handler")
 	}
 }

@@ -128,7 +128,7 @@ func run(ctx context.Context, cfg config.App, log *slog.Logger) error {
 			log.Error("close discord session", "error", err)
 		}
 		// Handlers still running would write to a closed database.
-		router.Wait()
+		router.Stop()
 	}()
 
 	appID, err := applicationID(sess.State)
