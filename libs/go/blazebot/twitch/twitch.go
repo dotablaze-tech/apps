@@ -143,6 +143,9 @@ func subscriptions(d bot.Deps) []subscription {
 				d.Log.Error("skipping Twitch subscription", "guild", guildID, "login", s.Login, "reason", problem)
 				continue
 			}
+			if s.Style == styleCompact && s.PingRoleID != "" {
+				d.Log.Warn("ping_role_id is ignored by the compact style", "guild", guildID, "login", s.Login)
+			}
 			seen[[2]string{guildID, s.Login}] = true
 			subs = append(subs, s)
 		}

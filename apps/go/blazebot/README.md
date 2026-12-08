@@ -174,7 +174,7 @@ thumbnail; if Discord refuses the upload with a 403, the alert is posted without
 | -------------- | -------------------------------------------------------------------------------------- |
 | `login`        | Twitch login, once per guild                                                           |
 | `channel_id`   | Where the alert is posted                                                              |
-| `ping_role_id` | Optional role the `full` alert mentions                                                |
+| `ping_role_id` | Optional role the `full` alert mentions; `compact` ignores it and warns at start       |
 | `style`        | `full` (default): text, embed and Watch Stream button. `compact`: three lines, no ping |
 
 The bot needs View Channel, Send Messages, Embed Links and Attach Files (for the banner) there, and permission to mention the ping role (a mentionable
