@@ -58,8 +58,7 @@ func (m *module) registerMessages(r *bot.Router) {
 
 // watched reports whether messages in the channel are logged.
 func (m *module) watched(guildID, channelID string) bool {
-	g := m.guilds[guildID]
-	return g != nil && !g.ignores(m.d.State, channelID)
+	return len(m.logsFor(guildID, channelID)) > 0
 }
 
 func cached(msg *discordgo.Message) Message {
@@ -148,7 +147,11 @@ func (m *module) messageEmbed(heading string, u discordgo.User, messageID string
 
 func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) {
 	// Link previews and other server-side updates have no author or edit time.
-	if e.Author == nil || e.EditedTimestamp == nil || !m.watched(e.GuildID, e.ChannelID) {
+	if e.Author == nil || e.EditedTimestamp == nil {
+		return
+	}
+	to := m.logsFor(e.GuildID, e.ChannelID)
+	if len(to) == 0 {
 		return
 	}
 	if e.Author.ID == m.selfID() {
@@ -196,7 +199,7 @@ func (m *module) messageUpdate(ctx context.Context, e *discordgo.MessageUpdate) 
 	if len(removed) > 0 {
 		addField(embed, "Removed attachments", strings.Join(removed, "\n"))
 	}
-	m.send(e.GuildID, embed)
+	m.send(e.GuildID, to, embed)
 }
 
 // removedFiles names the attachments of old that now lacks. It compares names
@@ -225,7 +228,10 @@ func (m *module) entomb(ctx context.Context, id string) (Message, bool) {
 }
 
 func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) {
-	if !m.watched(e.GuildID, e.ChannelID) || m.own.has(e.ID) {
+	// Chosen now: the channel may change visibility, or go, while the post
+	// waits for its audit entry.
+	to := m.logsFor(e.GuildID, e.ChannelID)
+	if len(to) == 0 || m.own.has(e.ID) {
 		return
 	}
 	guildID, channelID, id := e.GuildID, e.ChannelID, e.ID
@@ -234,7 +240,7 @@ func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) 
 		// Without an author there is no waiting for its audit entry, but the
 		// entry still arrives and must not be credited to another delete.
 		m.audits.claim(guildID, channelID)
-		m.send(guildID, m.messageEmbed("Message Deleted", discordgo.User{}, id, colorRed, fmt.Sprintf(
+		m.send(guildID, to, m.messageEmbed("Message Deleted", discordgo.User{}, id, colorRed, fmt.Sprintf(
 			"**Message deleted in %s**\nThe message was not cached, so its author and content are unknown.",
 			channelMention(channelID))))
 		return
@@ -256,13 +262,14 @@ func (m *module) messageDelete(ctx context.Context, e *discordgo.MessageDelete) 
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description = truncate(fmt.Sprintf("**Message sent by %s deleted in %s**%s\n%s",
 				mention(old.AuthorID), channelMention(channelID), by(entry), old.Content), maxDescription)
-			m.send(guildID, embed, id)
+			m.send(guildID, to, embed, id)
 		},
 	})
 }
 
 func (m *module) messageDeleteBulk(_ context.Context, e *discordgo.MessageDeleteBulk) {
-	if !m.watched(e.GuildID, e.ChannelID) {
+	to := m.logsFor(e.GuildID, e.ChannelID)
+	if len(to) == 0 {
 		return
 	}
 	guildID, ids := e.GuildID, slices.Clone(e.Messages)
@@ -276,7 +283,7 @@ func (m *module) messageDeleteBulk(_ context.Context, e *discordgo.MessageDelete
 	m.audits.await(auditKey{guildID, discordgo.AuditLogActionMessageBulkDelete, e.ChannelID}, &waiter{
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description = count + by(entry)
-			m.send(guildID, embed, ids...)
+			m.send(guildID, to, embed, ids...)
 		},
 	})
 }

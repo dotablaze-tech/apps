@@ -152,7 +152,7 @@ func (m *module) awaitRole(guildID, roleID string, action discordgo.AuditLogActi
 				embed.Description = "by " + mention(entry.UserID)
 			}
 			addReason(embed, entry)
-			m.send(guildID, embed)
+			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
 }
