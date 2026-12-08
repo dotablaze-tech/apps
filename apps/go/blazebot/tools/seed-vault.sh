@@ -25,18 +25,25 @@ die() {
 vault token lookup >/dev/null 2>&1 || vault login -no-print || die "vault login failed"
 
 # `vault kv put` replaces the whole secret, so any read failure other than
-# "nothing there yet" must stop here rather than wipe what is stored.
+# "nothing there yet" must stop here rather than wipe what is stored. The
+# version read is checked again on write, so a change made meanwhile is never
+# overwritten.
 errors=$(mktemp)
 trap 'rm -f "$errors"' EXIT
+# Secrets reach jq through pipes: a here-string may be written to a temp file.
 if secret=$(vault kv get -format=json "$VAULT_PATH" 2>"$errors"); then
-  existing=$(jq -c '.data.data // {}' <<<"$secret")
+  existing=$(printf '%s' "$secret" | jq -c '.data.data // {}')
+  version=$(printf '%s' "$secret" | jq -r '.data.metadata.version')
 elif grep -q "No value found" "$errors"; then
   existing='{}'
+  version=0
 else
   cat "$errors" >&2
   die "could not read ${VAULT_PATH}; nothing written"
 fi
-stored() { jq -r --arg k "$1" '.[$k] // empty' <<<"$existing"; }
+unset secret
+[[ "$version" =~ ^[0-9]+$ ]] || die "could not read the version of ${VAULT_PATH}; nothing written"
+stored() { printf '%s' "$existing" | jq -r --arg k "$1" '.[$k] // empty'; }
 
 read -rp "Discord application ID: " app_id
 [[ "$app_id" =~ ^[0-9]+$ ]] || die "the application ID is a number (Developer Portal > General Information)"
@@ -85,7 +92,8 @@ fi
 printf '%s\n' "$existing" |
   BT="$bot_token" TI="$twitch_id" TS="$twitch_secret" \
     jq '. + {discord_bot_token: env.BT, twitch_client_id: env.TI, twitch_client_secret: env.TS}' |
-  vault kv put "$VAULT_PATH" - >/dev/null
+  vault kv put -cas="$version" "$VAULT_PATH" - >/dev/null ||
+  die "could not write ${VAULT_PATH}; if it changed since it was read, run this again"
 echo "Wrote discord_bot_token, twitch_client_id, twitch_client_secret to ${VAULT_PATH}."
 
 invite="https://discord.com/oauth2/authorize?client_id=${app_id}&permissions=${INVITE_PERMISSIONS}&scope=bot%20applications.commands"
