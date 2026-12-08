@@ -2,13 +2,15 @@ package store
 
 import (
 	"context"
-	"net"
+	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"libs/go/blazebot/config"
 )
@@ -117,25 +119,56 @@ func TestOpenDoesNotEchoPasswordForBadURL(t *testing.T) {
 	}
 }
 
+// throwawayDB creates a database for this test alone and drops it afterwards,
+// so the test never touches a schema someone else uses, whatever server the
+// URL points at.
+func throwawayDB(t *testing.T, dsn string) *sql.DB {
+	t.Helper()
+	ctx := context.Background()
+	admin, err := Open(ctx, config.App{DatabaseURL: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	name := fmt.Sprintf("blazebot_migrate_test_%d", time.Now().UnixNano())
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	// Registered after admin's Close, so it runs first, and before anything
+	// else can fail, so the database never outlives the test.
+	t.Cleanup(func() {
+		if _, err := admin.ExecContext(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop %s: %v", name, err)
+		}
+	})
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	db, err := Open(ctx, config.App{DatabaseURL: u.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	// A dbname query parameter would override the path.
+	var current string
+	if err := db.QueryRowContext(ctx, "SELECT current_database()").Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != name {
+		t.Fatalf("connected to %q, not the throwaway database %q", current, name)
+	}
+	return db
+}
+
 func TestMigrateAgainstPostgres(t *testing.T) {
 	dsn := os.Getenv("BLAZEBOT_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("BLAZEBOT_TEST_DATABASE_URL not set")
 	}
-	// The test drops schema blazebot, so it only runs against a local
-	// throwaway server, never a port-forward to a shared database.
-	if u, err := url.Parse(dsn); err != nil || !isLoopback(u.Hostname()) || os.Getenv("BLAZEBOT_TEST_DATABASE_THROWAWAY") != "1" {
-		t.Skip("needs a loopback BLAZEBOT_TEST_DATABASE_URL and BLAZEBOT_TEST_DATABASE_THROWAWAY=1")
-	}
 	ctx := context.Background()
-	db, err := Open(ctx, config.App{DatabaseURL: dsn})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.ExecContext(ctx, "DROP SCHEMA IF EXISTS blazebot CASCADE"); err != nil {
-		t.Fatal(err)
-	}
+	db := throwawayDB(t, dsn)
 
 	// Two bots booting at once must not both apply the same file.
 	errs := make(chan error, 2)
@@ -187,12 +220,4 @@ func TestMigrateAgainstPostgres(t *testing.T) {
 	if half {
 		t.Fatal("failed migration left a table behind")
 	}
-}
-
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
