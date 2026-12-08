@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.5.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.4.0...blazebot-0.5.0) (2026-12-08)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.5.0`
+
+### Features
+
+* **blazebot:** post the audit log to several channels by scope ([0516acb](https://github.com/dotablaze-tech/apps/commit/0516acbbbc1377cc91fea91e6a677e265cc2115c))
+
 ## [0.4.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.3.0...blazebot-0.4.0) (2026-12-04)
 
 ### Dependency Updates
