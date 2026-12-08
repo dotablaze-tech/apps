@@ -462,3 +462,80 @@ func TestRejoiningEndsTheCooldown(t *testing.T) {
 
 	wantCalls(t, gw, "GuildMemberRoleAdd 1 u live")
 }
+
+// The module strips the role from everyone not streaming, so it refuses a role
+// whose removal would take anything else away.
+func TestARoleItMustNotStripIsLeftAlone(t *testing.T) {
+	for name, role := range map[string]*discordgo.Role{
+		"permissions": {ID: "live", Permissions: discordgo.PermissionManageMessages},
+		"managed":     {ID: "live", Managed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			module := rewired{live.New(), func(d *bot.Deps) { d.Log = slog.New(slog.NewTextHandler(&logs, nil)) }}
+			gw := bottest.NewGatewayWith(t, bottest.Options{
+				Cfg:        config.App{WhitelistedGuilds: []string{"1"}},
+				GuildsJSON: guilds,
+			}, module)
+			e := guildCreate("1", []*discordgo.Member{member("holder", "live"), member("streamer")},
+				presence("streamer", streaming))
+			e.Roles = []*discordgo.Role{role}
+			gw.Send(e)
+			gw.Send(update("1", "streamer", streaming))
+			gw.Send(update("1", "holder"))
+
+			wantCalls(t, gw)
+			if n := strings.Count(logs.String(), "level=ERROR"); n != 1 {
+				t.Fatalf("errors logged %d:\n%s", n, logs.String())
+			}
+		})
+	}
+}
+
+func TestAPlainRoleIsManaged(t *testing.T) {
+	gw := bottest.NewGatewayWith(t, bottest.Options{
+		Cfg:        config.App{WhitelistedGuilds: []string{"1"}},
+		GuildsJSON: guilds,
+	}, live.New())
+	e := guildCreate("1", []*discordgo.Member{member("holder", "live")})
+	e.Roles = []*discordgo.Role{{ID: "live"}}
+	gw.Send(e)
+
+	wantCalls(t, gw, "GuildMemberRoleRemove 1 holder live")
+}
+
+func TestEveryoneIsNeverTheLiveRole(t *testing.T) {
+	var logs bytes.Buffer
+	module := rewired{live.New(), func(d *bot.Deps) { d.Log = slog.New(slog.NewTextHandler(&logs, nil)) }}
+	gw := bottest.NewGatewayWith(t, bottest.Options{
+		Cfg:        config.App{WhitelistedGuilds: []string{"1"}},
+		GuildsJSON: `{"guilds":{"1":{"live":{"role_id":"1"}}}}`,
+	}, module)
+	gw.Send(guildCreate("1", []*discordgo.Member{member("holder", "1")}))
+	gw.Send(update("1", "holder", streaming))
+
+	wantCalls(t, gw)
+	if n := strings.Count(logs.String(), "level=ERROR"); n != 1 {
+		t.Fatalf("errors logged %d:\n%s", n, logs.String())
+	}
+}
+
+func TestARoleEditedToBeUnsafeStopsTheModuleUntilFixed(t *testing.T) {
+	gw := bottest.NewGatewayWith(t, bottest.Options{
+		Cfg:        config.App{WhitelistedGuilds: []string{"1"}},
+		GuildsJSON: guilds,
+	}, live.New())
+	e := guildCreate("1", []*discordgo.Member{member("holder", "live"), member("streamer")})
+	e.Roles = []*discordgo.Role{{ID: "live"}}
+	gw.Send(e)
+	wantCalls(t, gw, "GuildMemberRoleRemove 1 holder live")
+	gw.Discord.Reset()
+
+	gw.Send(&discordgo.GuildRoleUpdate{GuildRole: &discordgo.GuildRole{GuildID: "1",
+		Role: &discordgo.Role{ID: "live", Permissions: discordgo.PermissionManageMessages}}})
+	gw.Send(update("1", "streamer", streaming))
+	wantCalls(t, gw)
+
+	gw.Send(&discordgo.GuildRoleUpdate{GuildRole: &discordgo.GuildRole{GuildID: "1", Role: &discordgo.Role{ID: "live"}}})
+	wantCalls(t, gw, "GuildMemberRoleAdd 1 streamer live")
+}
