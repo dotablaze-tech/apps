@@ -17,6 +17,7 @@ const (
 	guildID   = "1"
 	logCh     = "900"
 	ignoredCh = "901"
+	boardCh   = "902"
 	chat      = "500"
 	secretCh  = "903"
 	optInCh   = "904"
@@ -160,6 +161,7 @@ func newHarnessWith(t *testing.T, o bottest.Options) *harness {
 			{ID: logCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText},
 			{ID: secretCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: hidden(guildID)},
 			{ID: optInCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: hidden(guildID)},
+			{ID: boardCh, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: hidden(guildID)},
 		},
 		Roles: []*discordgo.Role{
 			{ID: guildID, Name: "@everyone"},
@@ -179,23 +181,34 @@ func user() *discordgo.User {
 	return &discordgo.User{ID: userID, Username: "noura", Discriminator: "0"}
 }
 
-// posts sends what is queued and returns the embeds posted since the last call.
-func (h *harness) posts() []*discordgo.MessageEmbed {
+// sent sends what is queued and returns the embeds posted since the last
+// call, by channel.
+func (h *harness) sent() map[string][]*discordgo.MessageEmbed {
 	h.t.Helper()
 	h.m.drain(h.t.Context())
-	var out []*discordgo.MessageEmbed
+	out := map[string][]*discordgo.MessageEmbed{}
 	for _, c := range h.gw.Discord.CallsTo("ChannelMessageSendComplex") {
-		if c.Args[0] != logCh {
-			h.t.Fatalf("posted to %v", c.Args[0])
-		}
 		msg := c.Args[1].(*discordgo.MessageSend)
 		if msg.AllowedMentions == nil || len(msg.AllowedMentions.Parse) != 0 {
 			h.t.Fatal("log posts must not ping")
 		}
-		out = append(out, msg.Embeds...)
+		ch := c.Args[0].(string)
+		out[ch] = append(out[ch], msg.Embeds...)
 	}
 	h.gw.Discord.Reset()
 	return out
+}
+
+// posts is sent for a guild with the one log channel.
+func (h *harness) posts() []*discordgo.MessageEmbed {
+	h.t.Helper()
+	got := h.sent()
+	for ch := range got {
+		if ch != logCh {
+			h.t.Fatalf("posted to %v", ch)
+		}
+	}
+	return got[logCh]
 }
 
 func (h *harness) post() *discordgo.MessageEmbed {

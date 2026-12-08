@@ -1,5 +1,5 @@
 // Package audit posts server events (members, roles, bans and messages) to a
-// guild's log channel, naming who did it when the audit log says.
+// guild's log channels, naming who did it when the audit log says.
 package audit
 
 import (
@@ -27,23 +27,59 @@ const (
 	drainTimeout = 5 * time.Second
 )
 
+const (
+	scopePublic = "public"
+	scopeAll    = "all"
+)
+
+type output struct {
+	ChannelID string `json:"channel_id"`
+	Scope     string `json:"scope"`
+}
+
 type settings struct {
+	// ChannelID is shorthand for one public output.
 	ChannelID         string   `json:"channel_id"`
+	Outputs           []output `json:"outputs"`
 	IgnoredChannelIDs []string `json:"ignored_channel_ids"`
 	PrivateChannelIDs []string `json:"private_channel_ids"`
 	RetentionDays     int      `json:"retention_days"`
 }
 
+// sink is one log channel. Each has its own queue, so a slow or failing
+// channel cannot hold up another.
+type sink struct {
+	channelID string
+	// all also shows private channels.
+	all   bool
+	queue chan logEntry
+}
+
 type guild struct {
 	settings
-	queue chan logEntry
+	sinks []*sink
 }
 
 // logEntry is one post waiting to be sent.
 type logEntry struct {
-	embed *discordgo.MessageEmbed
-	// forget lists cached messages to delete once the post has succeeded.
-	forget []string
+	embed  *discordgo.MessageEmbed
+	forget *fanout
+}
+
+// fanout deletes cached messages once every log the entry went to has posted
+// it. A failed or dropped post keeps them, so it does not lose the only copy.
+type fanout struct {
+	ids    []string
+	left   atomic.Int32
+	failed atomic.Bool
+}
+
+// done records one post's outcome and reports whether the copies can go now.
+func (f *fanout) done(ok bool) bool {
+	if !ok {
+		f.failed.Store(true)
+	}
+	return f.left.Add(-1) == 0 && !f.failed.Load()
 }
 
 type module struct {
@@ -100,14 +136,15 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 		if !ok {
 			continue
 		}
-		if cfg.ChannelID == "" {
-			d.Log.Warn("audit section has no channel_id; audit log is off", "guild", id)
+		sinks := sinksOf(cfg, func(msg string, args ...any) { d.Log.Warn(msg, append([]any{"guild", id}, args...)...) })
+		if len(sinks) == 0 {
+			d.Log.Warn("audit section has no log channel; audit log is off", "guild", id)
 			continue
 		}
 		if cfg.RetentionDays <= 0 {
 			cfg.RetentionDays = defaultRetention
 		}
-		m.guilds[id] = &guild{settings: cfg, queue: make(chan logEntry, queueSize)}
+		m.guilds[id] = &guild{settings: cfg, sinks: sinks}
 	}
 	if m.store == nil && d.DB != nil {
 		m.store = sqlStore{db: d.DB}
@@ -128,27 +165,85 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	return nil
 }
 
-// send queues an embed without blocking the event handler on Discord.
-func (m *module) send(guildID string, embed *discordgo.MessageEmbed, forget ...string) {
+// sinksOf lists a guild's log channels, the legacy channel_id first. A scope
+// it does not know is read as public, so a typo never widens what is shown.
+func sinksOf(cfg settings, warn func(msg string, args ...any)) []*sink {
+	outputs := cfg.Outputs
+	if cfg.ChannelID != "" {
+		outputs = append([]output{{ChannelID: cfg.ChannelID, Scope: scopePublic}}, outputs...)
+	}
+	var out []*sink
+	for _, o := range outputs {
+		if o.ChannelID == "" {
+			warn("audit output has no channel_id; skipped")
+			continue
+		}
+		if slices.ContainsFunc(out, func(s *sink) bool { return s.channelID == o.ChannelID }) {
+			warn("audit output listed twice; the first is used", "channel", o.ChannelID)
+			continue
+		}
+		switch o.Scope {
+		case "", scopePublic, scopeAll:
+		default:
+			warn("unknown audit output scope; treated as public", "channel", o.ChannelID, "scope", o.Scope)
+		}
+		out = append(out, &sink{channelID: o.ChannelID, all: o.Scope == scopeAll, queue: make(chan logEntry, queueSize)})
+	}
+	return out
+}
+
+// send queues an embed on each log without blocking the event handler on
+// Discord. The cached messages named by forget are deleted once every one of
+// those posts has succeeded.
+func (m *module) send(guildID string, to []*sink, embed *discordgo.MessageEmbed, forget ...string) {
+	if len(to) == 0 {
+		return
+	}
+	var f *fanout
+	if len(forget) > 0 {
+		f = &fanout{ids: forget}
+		f.left.Store(int32(len(to)))
+	}
 	m.stopMu.RLock()
 	defer m.stopMu.RUnlock()
 	if m.stopped {
 		m.d.Log.Warn("shutting down; log entry dropped", "guild", guildID)
 		return
 	}
-	select {
-	case m.guilds[guildID].queue <- logEntry{embed: embed, forget: forget}:
-	default:
-		m.d.Log.Warn("log queue full; entry dropped", "guild", guildID)
+	for _, s := range to {
+		select {
+		case s.queue <- logEntry{embed: embed, forget: f}:
+		default:
+			if f != nil {
+				f.done(false)
+			}
+			m.d.Log.Warn("log queue full; entry dropped", "guild", guildID, "channel", s.channelID)
+		}
 	}
+}
+
+// everyLog lists all of a guild's logs, for events that belong to no channel.
+func (m *module) everyLog(guildID string) []*sink {
+	if g := m.guilds[guildID]; g != nil {
+		return g.sinks
+	}
+	return nil
+}
+
+// logsFor lists the logs that show messages in the channel.
+func (m *module) logsFor(guildID, channelID string) []*sink {
+	if g := m.guilds[guildID]; g != nil {
+		return g.logsFor(m.d.State, channelID)
+	}
+	return nil
 }
 
 func (m *module) panicked(where string, v any) {
 	m.d.Log.Error("panic", "in", where, "panic", v, "stack", string(debug.Stack()))
 }
 
-// deliver posts one entry. The cached messages it reports are kept until the
-// post succeeds, so a failure does not lose the only copy.
+// deliver posts one entry. A panic leaves its fanout unfinished, which keeps
+// the cached copies.
 func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -157,8 +252,11 @@ func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
 	}()
 	postCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	// The client writes Type on the embed it posts, and one embed is fanned out
+	// to several logs, so each post gets its own copy.
+	embed := *e.embed
 	_, err := m.d.Discord.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{e.embed},
+		Embeds:          []*discordgo.MessageEmbed{&embed},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}, discordgo.WithContext(postCtx))
 	if err != nil {
@@ -167,32 +265,37 @@ func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
 			m.dropped.Add(1)
 		}
 		m.d.Log.Error("post log entry", "channel", channelID, "error", err)
+		if e.forget != nil {
+			e.forget.done(false)
+		}
 		return
 	}
-	if len(e.forget) > 0 {
-		m.forget(ctx, e.forget...)
+	if e.forget != nil && e.forget.done(true) {
+		m.forget(ctx, e.forget.ids...)
 	}
 }
 
 // drain posts everything queued so far.
 func (m *module) drain(ctx context.Context) {
 	for _, g := range m.guilds {
-		m.drainGuild(ctx, g)
+		for _, s := range g.sinks {
+			m.drainSink(ctx, s)
+		}
 	}
 }
 
-func (m *module) drainGuild(ctx context.Context, g *guild) {
+func (m *module) drainSink(ctx context.Context, s *sink) {
 	for ctx.Err() == nil {
 		select {
-		case e := <-g.queue:
-			m.deliver(ctx, g.ChannelID, e)
+		case e := <-s.queue:
+			m.deliver(ctx, s.channelID, e)
 		default:
 			return
 		}
 	}
 }
 
-// Run sends each guild's queue in order and purges expired messages. On
+// Run sends each log's queue in order and purges expired messages. On
 // shutdown it posts what is held or queued, for at most drainTimeout, and
 // nothing it started is still running once it returns.
 func (m *module) Run(ctx context.Context) error {
@@ -205,17 +308,19 @@ func (m *module) Run(ctx context.Context) error {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for _, g := range m.guilds {
-		wg.Go(func() {
-			for {
-				select {
-				case e := <-g.queue:
-					m.deliver(sendCtx, g.ChannelID, e)
-				case <-stop:
-					m.drainGuild(sendCtx, g)
-					return
+		for _, s := range g.sinks {
+			wg.Go(func() {
+				for {
+					select {
+					case e := <-s.queue:
+						m.deliver(sendCtx, s.channelID, e)
+					case <-stop:
+						m.drainSink(sendCtx, s)
+						return
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 
 	tick := time.NewTicker(purgeEvery)
@@ -246,7 +351,9 @@ func (m *module) stop() {
 	m.stopped = true
 	n := m.dropped.Load()
 	for _, g := range m.guilds {
-		n += int64(len(g.queue))
+		for _, s := range g.sinks {
+			n += int64(len(s.queue))
+		}
 	}
 	if n > 0 {
 		m.d.Log.Warn("log entries dropped at shutdown", "count", n)
@@ -275,37 +382,59 @@ func (m *module) purge(ctx context.Context) {
 	remove("", longest)
 }
 
-// ignores reports whether messages in the channel go uncached and unlogged.
-// Anything the log channel's readers may not see is ignored unless opted in, and
-// so is anything whose visibility is unknown.
-func (g *guild) ignores(state *discordgo.State, channelID string) bool {
-	skip := func(id string) bool { return id == g.ChannelID || slices.Contains(g.IgnoredChannelIDs, id) }
+// logsFor lists the logs that show messages in the channel. A private channel
+// shows only in full logs unless it is opted in. A log channel, an ignored
+// channel and a channel whose visibility is unknown show in none.
+func (g *guild) logsFor(state *discordgo.State, channelID string) []*sink {
+	private, logged := g.visibility(state, channelID)
+	switch {
+	case !logged:
+		return nil
+	case !private:
+		return g.sinks
+	}
+	var out []*sink
+	for _, s := range g.sinks {
+		if s.all {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// visibility reports whether the channel's messages are logged at all, and
+// whether only full logs may show them.
+func (g *guild) visibility(state *discordgo.State, channelID string) (private, logged bool) {
+	skip := func(id string) bool {
+		return slices.Contains(g.IgnoredChannelIDs, id) ||
+			slices.ContainsFunc(g.sinks, func(s *sink) bool { return s.channelID == id })
+	}
 	if skip(channelID) {
-		return true
+		return false, false
 	}
 	c, ok := lookup(state, channelID)
 	if !ok {
-		return true
+		return false, false
 	}
 	// A thread inherits its parent channel's exclusion.
 	if c.thread && skip(c.parentID) {
-		return true
+		return false, false
 	}
 	if slices.Contains(g.PrivateChannelIDs, channelID) || c.thread && slices.Contains(g.PrivateChannelIDs, c.parentID) {
-		return false
+		return false, true
 	}
-	if c.private {
-		return true
-	}
-	if !c.thread {
-		return false
+	if c.private || !c.thread {
+		return c.private, true
 	}
 	// A thread has no overwrites of its own.
 	parent, ok := lookup(state, c.parentID)
-	return !ok || parent.private
+	if !ok {
+		return false, false
+	}
+	return parent.private, true
 }
 
-// channelAccess is what ignores needs to know of a channel.
+// channelAccess is what visibility needs to know of a channel.
 type channelAccess struct {
 	thread, private bool
 	parentID        string

@@ -41,7 +41,7 @@ func (m *module) memberAdd(_ context.Context, e *discordgo.GuildMemberAdd) {
 		// Discord renders this as an age in the reader's own language.
 		description += fmt.Sprintf("\nAccount created <t:%d:R>", created.Unix())
 	}
-	m.send(e.GuildID, m.memberEmbed("Member Joined", u, colorGreen, description))
+	m.send(e.GuildID, m.everyLog(e.GuildID), m.memberEmbed("Member Joined", u, colorGreen, description))
 }
 
 // A kick and a voluntary leave are the same event; only the audit log differs.
@@ -58,7 +58,7 @@ func (m *module) memberRemove(_ context.Context, e *discordgo.GuildMemberRemove)
 				embed.Description += " was kicked" + by(entry)
 				addReason(embed, entry)
 			}
-			m.send(guildID, embed)
+			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
 }
@@ -73,7 +73,7 @@ func (m *module) ban(guildID string, user *discordgo.User, action discordgo.Audi
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description += by(entry)
 			addReason(embed, entry)
-			m.send(guildID, embed)
+			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
 }
@@ -179,7 +179,7 @@ func (m *module) awaitRoles(guildID string, u discordgo.User, added, removed []s
 			case len(added) == 0:
 				color = colorRed
 			}
-			m.send(guildID, m.userEmbed(u.String(), u, color, strings.Join(lines, "\n")))
+			m.send(guildID, m.everyLog(guildID), m.userEmbed(u.String(), u, color, strings.Join(lines, "\n")))
 		},
 	})
 }
@@ -207,7 +207,7 @@ func (m *module) awaitNick(guildID string, u discordgo.User, before, after strin
 		},
 		done: func(entry *discordgo.AuditLogEntry) {
 			embed.Description += by(entry)
-			m.send(guildID, embed)
+			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
 }
