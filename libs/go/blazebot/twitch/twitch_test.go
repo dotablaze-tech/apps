@@ -588,6 +588,55 @@ func TestInvalidSubscriptionsAreSkipped(t *testing.T) {
 	}
 }
 
+func TestAPingRoleOnACompactSubscriptionWarnsAtInit(t *testing.T) {
+	const guilds = `{"guilds":{"1":{"twitch":{"subscriptions":[
+		{"login":"compactping","channel_id":"10","ping_role_id":"55","style":"compact"},
+		{"login":"compactquiet","channel_id":"10","style":"compact"},
+		{"login":"fullping","channel_id":"10","ping_role_id":"55"}
+	]}}}}`
+	var warned []string
+	m := newModule(newFakeTwitch(t), newMemStore())
+	log := slog.New(onLogAttrs{slog.DiscardHandler, func(r slog.Record) {
+		if r.Level == slog.LevelWarn {
+			r.Attrs(func(a slog.Attr) bool {
+				if a.Key == "login" {
+					warned = append(warned, a.Value.String())
+				}
+				return true
+			})
+		}
+	}})
+	cfgGuilds, err := config.ParseGuilds([]byte(guilds))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Init(bot.NewRouter(creds, log), bot.Deps{Cfg: creds, Guilds: cfgGuilds, Log: log, Now: time.Now}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(warned, []string{"compactping"}) {
+		t.Fatalf("warned about %v", warned)
+	}
+	if len(m.subs) != 3 {
+		t.Fatalf("subscriptions %+v", m.subs)
+	}
+}
+
+// onLogAttrs calls fn for every log record, attributes included.
+type onLogAttrs struct {
+	slog.Handler
+	fn func(r slog.Record)
+}
+
+func (h onLogAttrs) Handle(_ context.Context, r slog.Record) error {
+	h.fn(r)
+	return nil
+}
+
+func (onLogAttrs) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h onLogAttrs) WithAttrs([]slog.Attr) slog.Handler { return h }
+
 func TestMissingCredentialsDisableTheModuleWithOneWarning(t *testing.T) {
 	var logs bytes.Buffer
 	api := newFakeTwitch(t)
