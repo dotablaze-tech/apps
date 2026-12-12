@@ -342,11 +342,15 @@ import snapshot, Twitch stream state and the welcome record. A schema change is 
 feature modules build on these tables rather than adding files. A lower number can run after a higher one, so a new
 file may depend only on files already released. Never edit a file that has shipped.
 
-The real-database test is skipped unless pointed at a throwaway database; it **drops the `blazebot` schema**:
+The real-database migration test is skipped without a server URL. It creates a database of its own (the user needs
+CREATEDB), migrates it and drops it, so it leaves every other database alone:
 
 ```bash
-BLAZEBOT_TEST_DATABASE_URL="postgres://postgres:x@127.0.0.1:55432/postgres?sslmode=disable" BLAZEBOT_TEST_DATABASE_THROWAWAY=1 go test -count=1 ./libs/go/blazebot/store/
+BLAZEBOT_TEST_DATABASE_URL="postgres://postgres:x@127.0.0.1:55432/postgres?sslmode=disable" go test -count=1 ./libs/go/blazebot/store/
 ```
+
+The store tests of the feature modules write rows to the shared tables, so they still need a loopback URL and
+`BLAZEBOT_TEST_DATABASE_THROWAWAY=1`.
 
 ## Seeding secrets
 
