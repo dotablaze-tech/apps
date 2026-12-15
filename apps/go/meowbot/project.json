@@ -47,7 +47,7 @@
       "options": {
         "commands": [
           {
-            "command": "docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/meowbot:latest -t dotablaze/meowbot:{version} --push .",
+            "command": "env -u RELEASE_APP_ID -u RELEASE_APP_PRIVATE_KEY docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/meowbot:latest -t dotablaze/meowbot:{version} --push .",
             "forwardAllArgs": false
           }
         ],

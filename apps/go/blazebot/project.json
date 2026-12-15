@@ -44,7 +44,7 @@
       "options": {
         "commands": [
           {
-            "command": "docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/blazebot:latest -t dotablaze/blazebot:{version} --push .",
+            "command": "env -u RELEASE_APP_ID -u RELEASE_APP_PRIVATE_KEY docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/blazebot:latest -t dotablaze/blazebot:{version} --push .",
             "forwardAllArgs": false
           }
         ],
