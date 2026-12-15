@@ -83,7 +83,7 @@ CI pipelines live in `.github/workflows/`, and use Nx to build affected projects
 
 `ci.yml` has two jobs. `check` runs format check, lint, test, component-test, e2e and build (affected projects only) on
 every PR and push, with read-only permissions. `release` runs only on pushes to `main` after `check` passes and is the
-only job that receives the Docker Hub and deploy-key secrets.
+only job that receives the Docker Hub, deploy-key and release App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) secrets.
 
 ### Release Flow
 
@@ -94,8 +94,9 @@ only job that receives the Docker Hub and deploy-key secrets.
 3. A bump creates a release commit and a tag such as `meowbot-X.Y.Z`.
 4. The `postTargets` run: `build-image` pushes `dotablaze/meowbot:X.Y.Z` and `:latest` to Docker Hub for linux/amd64 and
    linux/arm64.
-5. `update-app` runs [`tools/update-app.sh`](tools/README.md), which pushes the new `appVersion` to
-   `charts/meowbot/Chart.yaml` on `main` of the deployments repo. ArgoCD auto-rolls `non`.
+5. `update-app` runs [`tools/update-app.sh`](tools/README.md), which opens a pull request bumping `appVersion` in
+   `charts/meowbot/Chart.yaml` on the deployments repo as the release GitHub App, waits for its required checks and
+   rebase-merges it. ArgoCD auto-rolls `non`.
 6. `prd` pins `image.tag` in the deployments repo's `charts/meowbot/values-prd.yaml` and is promoted by a PR there.
 
 `meowbotdb` versions the same way (image only, no `update-app`).

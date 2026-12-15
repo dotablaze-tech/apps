@@ -35,8 +35,10 @@ build) then, on `main` only, `release`:
    lib and patches meowbot.
 2. It pushes the `meowbot-X.Y.Z` tag, then runs `build-image` (pushes
    `dotablaze/meowbot:X.Y.Z` and `latest`).
-3. `update-app` runs `tools/update-app.sh`, which pushes the new `appVersion`
-   to `charts/meowbot/Chart.yaml` on `dotablaze-tech/deployments` `main`.
+3. `update-app` runs `tools/update-app.sh`, which opens a PR bumping `appVersion`
+   in `charts/meowbot/Chart.yaml` on `dotablaze-tech/deployments` as the release
+   GitHub App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), waits for its
+   required checks and rebase-merges it.
 4. ArgoCD rolls the new version to non-prod automatically. Prod is pinned in
    `deployments` `charts/meowbot/values-prd.yaml`; promote by PR.
 
@@ -58,6 +60,7 @@ Renovate bumps for `gomod` and `dockerfile` use `fix(deps)` so they release.
 
 ## Secrets
 
-`DOCKERHUB_*` and deploy-key secrets exist only for the `release` job. Never
+`DOCKERHUB_*`, deploy-key and `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
+secrets exist only for the `release` job. Never
 hardcode or print a credential; the bot reads `DISCORD_BOT_TOKEN` from the
 environment.
