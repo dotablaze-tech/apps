@@ -1,4 +1,4 @@
-FROM postgres:18.7@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
+FROM postgres:19.0@sha256:20b384dbfbfa8097f8714aac02995252948d22b8592121637f3dac525d031752
 
 # POSTGRES_PASSWORD is deliberately not baked in: supply it at run time.
 ENV POSTGRES_USER=default_user
