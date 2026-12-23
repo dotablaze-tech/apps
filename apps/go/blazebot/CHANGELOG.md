@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.5.2](https://github.com/dotablaze-tech/apps/compare/blazebot-0.5.1...blazebot-0.5.2) (2026-12-23)
+
+### Bug Fixes
+
+* **blazebot:** write seeded secrets with check-and-set ([1997fe9](https://github.com/dotablaze-tech/apps/commit/1997fe95c8cfd0a6e02e62c773e7c46511f22ecd))
+
 ## [0.5.1](https://github.com/dotablaze-tech/apps/compare/blazebot-0.5.0...blazebot-0.5.1) (2026-12-08)
 
 ### Dependency Updates
