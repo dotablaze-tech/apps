@@ -2,6 +2,15 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.6](https://github.com/dotablaze-tech/apps/compare/meowbotdb-1.0.5...meowbotdb-1.0.6) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** update postgres:18.7 docker digest to 3eab16b ([53964b8](https://github.com/dotablaze-tech/apps/commit/53964b8e3dc7b535f177afe19b3a30642e5fb692))
+* **deps:** update postgres:18.7 docker digest to 5bf055c ([6b7433e](https://github.com/dotablaze-tech/apps/commit/6b7433e417861450e0c5c45a714da0beee2f6a02))
+* **deps:** update postgres:18.7 docker digest to d1c808e ([5cda71f](https://github.com/dotablaze-tech/apps/commit/5cda71f1f11d8be9719602b4457bb08dd3071d4e))
+* **deps:** update postgres:18.7 docker digest to ee424c0 ([42a4934](https://github.com/dotablaze-tech/apps/commit/42a4934a5c68231db827a73be5699a7929a88ac4))
+
 ## [1.0.5](https://github.com/dotablaze-tech/apps/compare/meowbotdb-1.0.4...meowbotdb-1.0.5) (2026-12-01)
 
 ### Bug Fixes
