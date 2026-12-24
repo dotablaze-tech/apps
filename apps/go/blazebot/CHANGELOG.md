@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.6.1](https://github.com/dotablaze-tech/apps/compare/blazebot-0.6.0...blazebot-0.6.1) (2026-12-24)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.6.1`
+
+### Bug Fixes
+
+* **blazebot:** keep an earned tier alone when its threshold rises ([a832a81](https://github.com/dotablaze-tech/apps/commit/a832a818243dcea05a2fb3629ab42346a327d55a))
+
 ## [0.6.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.5.3...blazebot-0.6.0) (2026-12-24)
 
 ### Dependency Updates
