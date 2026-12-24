@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.7.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.6.1...go-blazebot-0.7.0) (2026-12-24)
+
+### Features
+
+* **blazebot:** share members' own Twitch streams in a promo channel ([af73667](https://github.com/dotablaze-tech/apps/commit/af73667a533b61e826d314c7de5ea7892a11210b))
+
 ## [0.6.1](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.6.0...go-blazebot-0.6.1) (2026-12-24)
 
 ### Bug Fixes
