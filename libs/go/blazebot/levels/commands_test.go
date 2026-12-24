@@ -1,6 +1,7 @@
 package levels_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,6 +17,12 @@ import (
 const commandSection = `"levelup_channel_id":"ups","bot_channel_ids":["bots"]`
 
 func command(channel, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.InteractionCreate {
+	if name == "stats" {
+		name = "levels"
+		options = []*discordgo.ApplicationCommandInteractionDataOption{{
+			Name: "stats", Type: discordgo.ApplicationCommandOptionSubCommand,
+		}}
+	}
 	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID:        "i",
 		GuildID:   guild,
@@ -172,6 +179,58 @@ func TestEmptyLeaderboard(t *testing.T) {
 	}
 }
 
+func TestStatsRequiresManageServerAndHandlesNilMember(t *testing.T) {
+	gw, _ := gateway(t, options{section: commandSection})
+	i := command("chat", "stats")
+	i.Member.Permissions = discordgo.PermissionViewChannel
+	got := answer(t, gw, i)
+	if got.Content != "You need Manage Server to view level stats." || !ephemeral(got) {
+		t.Fatalf("response %+v", got)
+	}
+
+	i = command("chat", "stats")
+	i.Member = nil
+	got = answer(t, gw, i)
+	if got.Content != "You need Manage Server to view level stats." || !ephemeral(got) {
+		t.Fatalf("nil member response %+v", got)
+	}
+}
+
+func TestStatsReportsMonthlyTierShares(t *testing.T) {
+	section := `"levelup_channel_id":"ups","tiers":[{"level":1,"role_id":"spark","name":"Spark"},{"level":3,"role_id":"blaze","name":"Blaze"}]`
+	gw, store := gateway(t, options{section: section})
+	now := gw.Now()
+	store.setRecent(guild, "none", 0, now)
+	store.setRecent(guild, "spark", 155, now.Add(-29*24*time.Hour))
+	store.setRecent(guild, "cutoff", 155, now.Add(-30*24*time.Hour))
+	store.setRecent(guild, "blaze", 1000, now)
+	store.setRecent(guild, "old", 10000, now.Add(-31*24*time.Hour))
+	if rows, err := store.AwardedSince(context.Background(), guild, now.Add(-30*24*time.Hour)); err != nil || len(rows) != 4 {
+		t.Fatalf("fake cutoff rows %+v, err %v", rows, err)
+	}
+
+	i := command("ups", "stats")
+	i.Member.Permissions = discordgo.PermissionManageGuild
+	got := answer(t, gw, i)
+	if !ephemeral(got) || len(got.Embeds) != 1 {
+		t.Fatalf("response %+v", got)
+	}
+	want := []string{"Monthly chatters: 4", "No tier: 1 (25.0%)", "Spark: 2 (50.0%)", "Blaze: 1 (25.0%)", "Highest tier: 1"}
+	if f := fields(got.Embeds[0]); !slices.Equal(f, want) {
+		t.Fatalf("fields %q, want %q", f, want)
+	}
+}
+
+func TestStatsWithZeroMonthlyChatters(t *testing.T) {
+	gw, _ := gateway(t, options{section: commandSection})
+	i := command("chat", "stats")
+	i.Member.Permissions = discordgo.PermissionManageGuild
+	got := answer(t, gw, i)
+	if !ephemeral(got) || got.Embeds[0].Fields[0].Value != "0" {
+		t.Fatalf("response %+v", got)
+	}
+}
+
 func TestCommandsWhereLevelsAreOff(t *testing.T) {
 	gw, _ := gateway(t, options{section: commandSection})
 	for _, name := range []string{"rank", "leaderboard"} {
@@ -207,8 +266,14 @@ func TestLevelCommandsAreRegistered(t *testing.T) {
 			!slices.Equal(*c.Contexts, []discordgo.InteractionContextType{discordgo.InteractionContextGuild}) {
 			t.Errorf("/%s must be described and server only: %+v", c.Name, c)
 		}
+		if c.Name == "levels" {
+			if c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionManageGuild ||
+				len(c.Options) != 1 || c.Options[0].Name != "stats" || c.Options[0].Type != discordgo.ApplicationCommandOptionSubCommand {
+				t.Errorf("/levels must be Manage Server only with a stats subcommand: %+v", c)
+			}
+		}
 	}
-	if !slices.Equal(names, []string{"rank", "leaderboard"}) {
+	if !slices.Equal(names, []string{"rank", "leaderboard", "levels"}) {
 		t.Fatalf("commands %q", names)
 	}
 }

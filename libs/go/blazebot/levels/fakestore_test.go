@@ -29,6 +29,10 @@ func (s *fakeStore) set(guild, user string, xp int64) {
 	s.rows[[2]string{guild, user}] = &row{xp: xp}
 }
 
+func (s *fakeStore) setRecent(guild, user string, xp int64, lastAward time.Time) {
+	s.rows[[2]string{guild, user}] = &row{xp: xp, lastAward: lastAward}
+}
+
 func (s *fakeStore) get(guild, user string) row {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -71,6 +75,21 @@ func (s *fakeStore) Members(_ context.Context, guild string) ([]levels.Member, e
 		}
 	}
 	sortMembers(out)
+	return out, nil
+}
+
+func (s *fakeStore) AwardedSince(_ context.Context, guild string, since time.Time) ([]levels.Member, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	var out []levels.Member
+	for k, r := range s.rows {
+		if k[0] == guild && !r.lastAward.Before(since) {
+			out = append(out, levels.Member{UserID: k[1], XP: r.xp, Messages: r.messages})
+		}
+	}
 	return out, nil
 }
 

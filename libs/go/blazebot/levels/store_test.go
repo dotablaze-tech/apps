@@ -84,6 +84,33 @@ func TestSQLAwardHonoursTheCooldown(t *testing.T) {
 	}
 }
 
+func TestSQLAwardedSinceKeepsTheGuildsRecentMembers(t *testing.T) {
+	s, g, other := postgres(t)
+	ctx := context.Background()
+	since := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, a := range []struct {
+		guild, user string
+		xp          int64
+		at          time.Time
+	}{
+		{g, "before", 25, since.Add(-time.Second)},
+		{g, "cutoff", 15, since},
+		{g, "after", 20, since.Add(time.Hour)},
+		{other, "elsewhere", 20, since.Add(time.Hour)},
+	} {
+		if _, _, err := s.Award(ctx, a.guild, a.user, a.xp, a.at, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.AwardedSince(ctx, g, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []levels.Member{{UserID: "after", XP: 20, Messages: 1}, {UserID: "cutoff", XP: 15, Messages: 1}}) {
+		t.Fatalf("members %+v", got)
+	}
+}
+
 func TestSQLConcurrentMessagesAwardOnce(t *testing.T) {
 	s, g, _ := postgres(t)
 	now := time.Now()
