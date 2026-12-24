@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.3](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.2...go-meowbot-feature-handler-1.0.3) (2026-12-24)
+
+### Bug Fixes
+
+* **meowbot:** refuse slash commands sent in direct messages ([9b991ac](https://github.com/dotablaze-tech/apps/commit/9b991ac586e1cc09e22071ecdbc7f778e2a98d35))
+
 ## [1.0.2](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.1...go-meowbot-feature-handler-1.0.2) (2026-12-02)
 
 ### Dependency Updates
