@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.6.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.5.1...go-blazebot-0.6.0) (2026-12-24)
+
+### Features
+
+* **blazebot:** report monthly level tiers with /levels stats ([7462c64](https://github.com/dotablaze-tech/apps/commit/7462c64e32c6dedb608630f20efa1e358b539db2))
+
 ## [0.5.1](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.5.0...go-blazebot-0.5.1) (2026-12-08)
 
 ### Bug Fixes
