@@ -54,6 +54,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      chart-bumps: ${{ steps.bumps.outputs.matrix }}
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v7
@@ -61,19 +63,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Checked before anything is tagged because the version step pushes tags
-      # and an image before update-app runs: a bad credential found there would
-      # strand a release that has an image but never reaches deployments. The
-      # script check needs the checkout above.
+      # and images before any chart is bumped: a bad credential found there
+      # would strand a release that has an image but never reaches deployments.
       - name: Check Release App Credentials
-        env:
-          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
-          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-        run: |
-          if [ -z "${RELEASE_APP_ID}" ] || [ -z "${RELEASE_APP_PRIVATE_KEY}" ]; then
-            echo "::error::RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY must be set: the release opens its deployments bump pull request as the release GitHub App. GITHUB_TOKEN cannot stand in, because the org forbids Actions from creating pull requests and a pull request it opens triggers no checks."
-            exit 1
-          fi
-          bash tools/update-app.sh --verify-only
+        uses: jdwlabs/.github/actions/bump-app-version@d5c24e35745d14b10f26ce28cd42bc3ae6ef4da3 # main as of 2026-12-18 (jdwlabs/.github has no tagged releases)
+        with:
+          verify-only: 'true'
+          deployments-repo: dotablaze-tech/deployments
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - name: Login to Docker Hub
         uses: docker/login-action@v4
         with:
@@ -120,14 +118,44 @@ jobs:
       - name: Run Build
         run: npx nx run-many -t build
       - name: Run Version Upgrades
-        env:
-          # update-app mints its own short-lived deployments token from these
-          # on each call, so a long multi-image build cannot outlive it. This
-          # env reaches the whole nx tree, including build-image, which is why
-          # the build-image commands drop both variables before running docker.
-          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
-          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
           git config --global user.email "actions@github.com"
           git config --global user.name "github-actions[bot]"
           npx nx affected -t version --parallel=1
+      # build-image and then record-chart-bump run per released app, so a line
+      # here means that app's image was pushed. It is read even when the version
+      # step failed, because a later app's failure must not leave an earlier
+      # release undeployed.
+      - name: List Chart Bumps
+        id: bumps
+        if: ${{ !cancelled() }}
+        run: |
+          matrix='[]'
+          if [ -f tmp/chart-bumps.txt ]; then
+            matrix=$(jq -Rnc '[inputs | split(" ") | {project: .[0], version: .[1]}]' tmp/chart-bumps.txt)
+          fi
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+
+  # A job of its own so a failed bump can be re-run alone: re-running the
+  # release job finds nothing left to release.
+  bump-chart:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.chart-bumps != '' && needs.release.outputs.chart-bumps != '[]' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    strategy:
+      fail-fast: false
+      # Each bump rebases onto the last one merged into deployments.
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.release.outputs.chart-bumps) }}
+    steps:
+      - name: Update Deployments Chart
+        uses: jdwlabs/.github/actions/bump-app-version@d5c24e35745d14b10f26ce28cd42bc3ae6ef4da3 # main as of 2026-12-18 (jdwlabs/.github has no tagged releases)
+        with:
+          chart-path: charts/${{ matrix.project }}/Chart.yaml
+          version: ${{ matrix.version }}
+          project-name: ${{ matrix.project }}
+          deployments-repo: dotablaze-tech/deployments
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

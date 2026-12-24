@@ -2,7 +2,7 @@
 
 Canonical instructions for AI agents in this repo. `CLAUDE.md` only imports
 this file; edit this one. Structure and Nx usage: [README.md](README.md);
-scripts: [tools/README.md](tools/README.md).
+release tooling: [tools/README.md](tools/README.md).
 
 ## Repo facts
 
@@ -35,10 +35,10 @@ build) then, on `main` only, `release`:
    lib and patches meowbot.
 2. It pushes the `meowbot-X.Y.Z` tag, then runs `build-image` (pushes
    `dotablaze/meowbot:X.Y.Z` and `latest`).
-3. `update-app` runs `tools/update-app.sh`, which opens a PR bumping `appVersion`
-   in `charts/meowbot/Chart.yaml` on `dotablaze-tech/deployments` as the release
+3. Job `bump-chart` uses `jdwlabs/.github/actions/bump-app-version`, which opens a PR bumping
+   `appVersion` in `charts/meowbot/Chart.yaml` on `dotablaze-tech/deployments` as the release
    GitHub App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), waits for its
-   required checks and rebase-merges it.
+   required checks and rebase-merges it. Recovery: [tools/README.md](tools/README.md).
 4. ArgoCD rolls the new version to non-prod automatically. Prod is pinned in
    `deployments` `charts/meowbot/values-prd.yaml`; promote by PR.
 
@@ -61,6 +61,6 @@ Renovate bumps for `gomod` and `dockerfile` use `fix(deps)` so they release.
 ## Secrets
 
 `DOCKERHUB_*`, deploy-key and `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
-secrets exist only for the `release` job. Never
+secrets exist only for the `release` job; `bump-chart` gets the release App pair alone. Never
 hardcode or print a credential; the bot reads `DISCORD_BOT_TOKEN` from the
 environment.
