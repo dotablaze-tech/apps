@@ -121,6 +121,28 @@ Files in the level-up channel.
 `/rank [user]` shows level, progress, total XP and place; `/leaderboard [page]` lists ten members a page. Replies are
 visible only to the caller outside `bot_channel_ids` and the level-up channel.
 
+### Growing the levels
+
+`/levels stats` (needs Manage Server, visible only to the caller) shows how many members earned XP in the last 30 days
+and how many of them hold each tier as their highest. It leaves out the median time to Spark, which the `member_xp`
+table can't answer because it keeps only totals.
+
+| Sign                                                    | Do this                                     |
+| ------------------------------------------------------- | ------------------------------------------- |
+| Someone nears Inferno                                   | Add tiers on top                            |
+| More than 10% of monthly chatters are at Blaze or above | Add tiers on top                            |
+| New members reach Spark in under a week                 | Add a step below it; don't raise Spark      |
+| Fewer than 10% of monthly chatters hold any tier        | Add XP sources before changing tiers        |
+
+Levers, least disruptive first:
+
+1. Tiers on top.
+2. Tier perks.
+3. New XP sources: voice, Twitch chat, events.
+4. XP events, tried in shadow mode first.
+5. Seasonal leaderboards.
+6. Raising thresholds, last.
+
 ### Importing from MEE6
 
 ```bash

@@ -26,6 +26,8 @@ type Store interface {
 	Award(ctx context.Context, guildID, userID string, xp int64, now time.Time, cooldown time.Duration) (total int64, awarded bool, err error)
 	// Members returns everyone in the guild, highest XP first.
 	Members(ctx context.Context, guildID string) ([]Member, error)
+	// AwardedSince returns members whose most recent award is at or after since.
+	AwardedSince(ctx context.Context, guildID string, since time.Time) ([]Member, error)
 	// XP returns a member's total, zero when they have no XP record.
 	XP(ctx context.Context, guildID, userID string) (int64, error)
 	// Page returns members in that order from offset, with the total number.
@@ -83,6 +85,28 @@ func (s *SQLStore) Members(ctx context.Context, guildID string) ([]Member, error
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
+	}
+	return out, nil
+}
+
+// AwardedSince implements Store.
+func (s *SQLStore) AwardedSince(ctx context.Context, guildID string, since time.Time) ([]Member, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT user_id, xp, message_count FROM member_xp WHERE guild_id = $1 AND last_award_at >= $2 ORDER BY xp DESC, user_id`, guildID, since)
+	if err != nil {
+		return nil, fmt.Errorf("list recently active members: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Member
+	for rows.Next() {
+		var m Member
+		if err := rows.Scan(&m.UserID, &m.XP, &m.Messages); err != nil {
+			return nil, fmt.Errorf("list recently active members: %w", err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list recently active members: %w", err)
 	}
 	return out, nil
 }

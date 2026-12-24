@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -46,6 +47,84 @@ func (m *module) commands(r *bot.Router) {
 			MaxValue:    maxPage,
 		}},
 	}, m.leaderboard)
+	permissions := int64(discordgo.PermissionManageGuild)
+	r.Command(&discordgo.ApplicationCommand{
+		Name:                     "levels",
+		Description:              "Level management commands",
+		Contexts:                 &guildOnly,
+		DefaultMemberPermissions: &permissions,
+		Options: []*discordgo.ApplicationCommandOption{{
+			Type:        discordgo.ApplicationCommandOptionSubCommand,
+			Name:        "stats",
+			Description: "Show monthly level and tier stats",
+		}},
+	}, m.stats)
+}
+
+func (m *module) stats(ctx context.Context, i *discordgo.InteractionCreate) {
+	if i.Member == nil || i.Member.Permissions&(discordgo.PermissionManageGuild|discordgo.PermissionAdministrator) == 0 {
+		m.refuse(ctx, i, "You need Manage Server to view level stats.")
+		return
+	}
+	cfg, ok := m.settings(i.GuildID)
+	if !ok {
+		m.refuse(ctx, i, "Levels are not enabled in this server.")
+		return
+	}
+	members, err := m.opts.Store.AwardedSince(ctx, i.GuildID, m.d.Now().Add(-30*24*time.Hour))
+	if err != nil {
+		m.unavailable(ctx, i, err)
+		return
+	}
+	counts := make([]int, len(cfg.Tiers))
+	noTier, highest := 0, -1
+	for n, t := range cfg.Tiers {
+		if highest == -1 || t.Level > cfg.Tiers[highest].Level {
+			highest = n
+		}
+	}
+	for _, member := range members {
+		level, _, _ := progress(member.XP)
+		best, hasTier := topTier(cfg.Tiers, level)
+		if !hasTier {
+			noTier++
+			continue
+		}
+		for n, t := range cfg.Tiers {
+			if t.RoleID == best.RoleID && t.Level == best.Level {
+				counts[n]++
+				break
+			}
+		}
+	}
+	field := func(name, value string) *discordgo.MessageEmbedField {
+		return &discordgo.MessageEmbedField{Name: name, Value: value, Inline: true}
+	}
+	fields := []*discordgo.MessageEmbedField{field("Monthly chatters", strconv.Itoa(len(members)))}
+	share := func(count int) string {
+		percent := 0.0
+		if len(members) > 0 {
+			percent = float64(count) * 100 / float64(len(members))
+		}
+		return fmt.Sprintf("%d (%.1f%%)", count, percent)
+	}
+	fields = append(fields, field("No tier", share(noTier)))
+	for n, t := range cfg.Tiers {
+		name := t.Name
+		if name == "" {
+			name = fmt.Sprintf("Level %d", t.Level)
+		}
+		fields = append(fields, field(name, share(counts[n])))
+	}
+	highestCount := 0
+	if highest >= 0 {
+		highestCount = counts[highest]
+	}
+	fields = append(fields, field("Highest tier", strconv.Itoa(highestCount)))
+	m.respond(ctx, i, &discordgo.InteractionResponseData{
+		Flags:  discordgo.MessageFlagsEphemeral,
+		Embeds: []*discordgo.MessageEmbed{{Title: "Level stats", Color: colour, Fields: fields}},
+	})
 }
 
 func (m *module) rank(ctx context.Context, i *discordgo.InteractionCreate) {
