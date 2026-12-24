@@ -60,7 +60,7 @@
       "options": {
         "commands": [
           {
-            "command": "env -u RELEASE_APP_ID -u RELEASE_APP_PRIVATE_KEY docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/clipbot:latest -t dotablaze/clipbot:{version} --push .",
+            "command": "docker buildx build --platform linux/amd64,linux/arm64 -f {projectRoot}/Dockerfile -t dotablaze/clipbot:latest -t dotablaze/clipbot:{version} --push .",
             "forwardAllArgs": false
           }
         ],
@@ -90,11 +90,11 @@
         "trackDeps": true,
         "push": true,
         "preset": "conventionalcommits",
-        "postTargets": ["build-image", "update-app"]
+        "postTargets": ["build-image", "record-chart-bump"]
       }
     },
-    "update-app": {
-      "command": "bash tools/update-app.sh charts/clipbot/Chart.yaml {version} {projectName}"
+    "record-chart-bump": {
+      "command": "mkdir -p tmp && echo '{projectName} {version}' >> tmp/chart-bumps.txt"
     },
     "serve-container": {
       "executor": "nx:run-commands",

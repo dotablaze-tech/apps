@@ -1,92 +1,35 @@
-# 🛠️ Dotablaze Tech Monorepo Tools
+# Release tooling
 
-This directory contains helper scripts and tooling used across the Dotablaze Tech platform monorepo. These tools assist
-with version management, refactoring, and automation of common developer workflows in a multi-language, multi-project
-environment.
+This repo holds no release scripts. The `appVersion` bump in
+[dotablaze-tech/deployments](https://github.com/dotablaze-tech/deployments) is the shared
+[`bump-app-version`](https://github.com/jdwlabs/.github/tree/main/actions/bump-app-version) action, pinned by commit
+SHA in [`ci.yml`](../.github/workflows/ci.yml). The action's
+[script](https://github.com/jdwlabs/.github/blob/main/tools/bump-app-version.sh) documents its inputs and behaviour.
 
-## 📂 Directory Contents
+## How a bump happens
 
-```
-tools/
-├── README.md           # This file
-└── update-app.sh       # PR-based app version bump script for deployments
-```
+The apps with a chart (`blazebot`, `clipbot`, `meowbot`) list `record-chart-bump` after `build-image` in the
+`postTargets` of `version`, so it runs only once the image is pushed. The `release` job turns those records into the
+`bump-chart` matrix, one job per released app. The action mints a deployments-scoped token from the release GitHub App,
+opens `chore/<app>-appversion-<version>`, waits for the required checks, rebase-merges and confirms the version is on
+`main`.
 
-## 📜 Scripts
+Before anything is tagged, `release` runs the same action with `verify-only`, so a bad key or a missing installation or
+permission fails the run early.
 
-### `update-app.sh`
+## Recovering a failed bump
 
-A script to bump the `appVersion` field in Helm chart files inside
-the [dotablaze-tech/deployments](https://github.com/dotablaze-tech/deployments) repo through a pull request.
+The image is published but nothing deploys it until the chart moves. Re-run the failed `bump-chart` job itself from the
+Actions UI, not "Re-run failed jobs": if `release` also failed, that re-runs it first, it finds nothing to release and
+the bump is skipped. It reuses the released version and the open pull request, and a version already on `main` is a no-op. Do not
+re-run one that is older than the app's current `appVersion`: it would set the chart back.
 
-It authenticates as the release GitHub App, so the pull request triggers deployments' required checks and its merge
-triggers deployments' push workflows (a `GITHUB_TOKEN` would do neither, and the org forbids Actions from creating
-pull requests).
+Re-running the `release` job does **not** retry a bump: it finds nothing left to release.
 
-In CI it is not run by hand: the `update-app` Nx targets (`meowbot`, `blazebot`, `clipbot`) run
-`bash tools/update-app.sh charts/<app>/Chart.yaml {version} {projectName}` as a `postTarget` of `version`, after
-`build-image`, during the `release` job in `.github/workflows/ci.yml`. The script mints a fresh,
-deployments-scoped installation token on every call from the `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` secrets, so
-a long multi-image build cannot outlive it. The job fails before tagging if either secret is missing.
-
-#### 📦 What it does:
-
-- Reads the chart at the current `main` tip through the API and rewrites only the `appVersion:` line
-- Commits it to `chore/<project_name>-appversion-<version>` (signed by GitHub) and opens a pull request
-- Waits until every required status check of deployments `main` has reported and passed, rebase-merges the pull request, and confirms the new version is on `main`
-
-#### ✅ Usage
+To do it by hand, merge the open pull request once its required checks are green (rebase merge), or run the script from
+a `jdwlabs/.github` checkout. This opens and merges a real pull request unless `BUMP_DRY_RUN=1`:
 
 ```bash
-RELEASE_APP_ID=<id> RELEASE_APP_PRIVATE_KEY=<pem> ./tools/update-app.sh <file_path> <version_number> <project_name>
+BUMP_DEPLOYMENTS_REPO=dotablaze-tech/deployments BUMP_TOKEN="$(gh auth token)" \
+  bash tools/bump-app-version.sh charts/<app>/Chart.yaml <version> <app>
 ```
-
-**Example:**
-
-```bash
-UPDATE_APP_DRY_RUN=1 DEPLOYMENTS_TOKEN="$(gh auth token)" ./tools/update-app.sh charts/meowbot/Chart.yaml 1.3.2 meowbot
-```
-
-`DEPLOYMENTS_TOKEN` (a pre-minted token) is accepted instead of the App credentials for local runs.
-`UPDATE_APP_DRY_RUN=1` shows the change and stops before creating a branch or pull request.
-
-> ⚠️ **Warning:** Without `UPDATE_APP_DRY_RUN` this opens and merges a real pull request on the deployments repo.
-
-#### 🩹 Recovery
-
-If the script fails after tagging (it cannot mint a token, the pull request cannot be opened, checks failed or timed
-out, the merge was refused, or the bump never reached `main`), the image is already published but nothing deploys it.
-Every such failure prints a recovery line, and the pull request URL once one exists. Either:
-
-- merge that pull request by hand once its required checks are green (rebase merge), or
-- rerun the script locally with your own token. It reuses the open pull request, and a version already on `main` is a
-  no-op: `DEPLOYMENTS_TOKEN="$(gh auth token)" bash tools/update-app.sh charts/<app>/Chart.yaml <version> <app>`
-
-Rerunning the CI `release` job does **not** retry `update-app`: semver finds the existing tag, sees nothing to release,
-and never reaches the `postTargets`.
-
-`bash tools/update-app.sh --verify-only` (with the App credentials set) mints a token and reads the deployments repo
-with it. CI runs it before anything is tagged. The script validates its arguments (`charts/<name>/Chart.yaml`, a
-semantic version, `[a-z0-9-]+` project) before the first API call.
-
----
-
-## 📌 Future Tools (Ideas)
-
-This directory is designed to grow with the platform. Planned or proposed tooling includes:
-
-- 🔄 Changelog automation and conventional commits enforcement
-- 🧪 Test coverage reporters
-- 🐳 Docker helpers for local multi-app development
-- 🧹 Nx/Go workspace cleanup and refactor tools
-- 📊 Dependency analysis and graph auditing
-
-## 👀 See Also
-
-- Platform Monorepo: [`../README.md`](../README.md)
-- Nx CLI Reference: [https://nx.dev/cli](https://nx.dev/cli)
-- Deployment Repository: [dotablaze-tech/deployments](https://github.com/dotablaze-tech/deployments)
-
----
-
-Maintained by **@jdwillmsen** – Built to support all internal Dotablaze platform applications.

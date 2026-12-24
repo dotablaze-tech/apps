@@ -96,7 +96,7 @@ Releases are automated; do not run `version` or `build-image` by hand (`build-im
 1. A `fix:` or `feat:` commit merged to `main` makes the CI `release` job run `nx affected -t version`.
 2. `@jscutlery/semver` bumps the version, tags `meowbot-X.Y.Z` and pushes `dotablaze/meowbot:X.Y.Z` and `:latest`
    (linux/amd64 and linux/arm64) to Docker Hub.
-3. The `update-app` target opens a pull request that sets `appVersion` in `charts/meowbot/Chart.yaml` in
+3. The `bump-chart` CI job opens a pull request that sets `appVersion` in `charts/meowbot/Chart.yaml` in
    [dotablaze-tech/deployments](https://github.com/dotablaze-tech/deployments) and merges it once its required checks
    pass, and ArgoCD rolls the new version to `non`.
 4. `prd` pins `image.tag` in `charts/meowbot/values-prd.yaml` and is promoted by a PR in the deployments repo.

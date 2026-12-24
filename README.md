@@ -15,7 +15,7 @@ infrastructure.
 - **apps/** – Deployable applications, grouped by language or runtime.
 - **libs/** – Go libraries: `libs/go/meowbot/` (`feature/api`, `feature/db`, `feature/handler`, `feature/state`,
   `util`) for `meowbot`, and the single module `libs/go/blazebot/` for `blazebot`.
-- **tools/** – Automation scripts, such as `update-app.sh` (see [tools/README.md](tools/README.md)).
+- **tools/** – Notes on release automation (see [tools/README.md](tools/README.md)).
 - **packages/** – npm workspace packages (currently empty).
 
 ```
@@ -33,7 +33,7 @@ infrastructure.
 │       └── meowbot/
 │           ├── feature/     # api, db, handler, state
 │           └── util/
-└── tools/                   # update-app.sh
+└── tools/                   # release notes
 ```
 
 Go modules are tied together by `go.work`; each project has its own `go.mod` and Nx `project.json`.
@@ -81,9 +81,11 @@ Container images are hosted at:
 
 CI pipelines live in `.github/workflows/`, and use Nx to build affected projects only, improving feedback time.
 
-`ci.yml` has two jobs. `check` runs format check, lint, test, component-test, e2e and build (affected projects only) on
+`ci.yml` has three jobs. `check` runs format check, lint, test, component-test, e2e and build (affected projects only) on
 every PR and push, with read-only permissions. `release` runs only on pushes to `main` after `check` passes and is the
-only job that receives the Docker Hub, deploy-key and release App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) secrets.
+only job that receives the Docker Hub and deploy-key secrets. `bump-chart` then runs once per released app with a chart. The
+release App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) secrets reach only the bump action, in `release` (credential
+check) and `bump-chart`.
 
 ### Release Flow
 
@@ -94,12 +96,12 @@ only job that receives the Docker Hub, deploy-key and release App (`RELEASE_APP_
 3. A bump creates a release commit and a tag such as `meowbot-X.Y.Z`.
 4. The `postTargets` run: `build-image` pushes `dotablaze/meowbot:X.Y.Z` and `:latest` to Docker Hub for linux/amd64 and
    linux/arm64.
-5. `update-app` runs [`tools/update-app.sh`](tools/README.md), which opens a pull request bumping `appVersion` in
-   `charts/meowbot/Chart.yaml` on the deployments repo as the release GitHub App, waits for its required checks and
-   rebase-merges it. ArgoCD auto-rolls `non`.
+5. `bump-chart` runs the shared [`bump-app-version`](tools/README.md) action, which opens a pull request bumping
+   `appVersion` in `charts/meowbot/Chart.yaml` on the deployments repo as the release GitHub App, waits for its required
+   checks and rebase-merges it. ArgoCD auto-rolls `non`.
 6. `prd` pins `image.tag` in the deployments repo's `charts/meowbot/values-prd.yaml` and is promoted by a PR there.
 
-`meowbotdb` versions the same way (image only, no `update-app`).
+`meowbotdb` versions the same way (image only, no chart bump).
 
 Renovate auto-merges minor and patch updates once CI passes. Go module and Dockerfile updates are committed as
 `fix(deps)` so they release; a merge therefore deploys a new image to `non`, never to `prd`.
