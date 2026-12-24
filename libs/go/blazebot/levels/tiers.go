@@ -30,17 +30,23 @@ func topTier(tiers []tier, level int) (tier, bool) {
 }
 
 // tierChanges returns the roles to grant and to take from a member holding
-// held. Only configured tiers below the highest earned one are ever taken, so
-// a role granted by hand above someone's level stays.
+// held. A configured tier held above their level is never taken: they earned it
+// before its threshold was raised, or were given it by hand. Without stacking
+// it then stands in for the tiers they have reached.
 func tierChanges(tiers []tier, stack bool, level int, held []string) (add, remove []string) {
 	reached := earned(tiers, level)
 	if len(reached) == 0 {
 		return nil, nil
 	}
 	top := reached[len(reached)-1].Level
+	keepsHigher := slices.ContainsFunc(tiers, func(t tier) bool {
+		// A role that a reached tier also grants says nothing about a higher one.
+		shared := slices.ContainsFunc(reached, func(r tier) bool { return r.RoleID == t.RoleID })
+		return t.RoleID != "" && t.Level > top && !shared && slices.Contains(held, t.RoleID)
+	})
 	var want []string
 	for _, t := range reached {
-		if stack || t.Level == top {
+		if stack || (t.Level == top && !keepsHigher) {
 			want = append(want, t.RoleID)
 		}
 	}
