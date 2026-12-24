@@ -27,6 +27,7 @@ import (
 	"libs/go/blazebot/levels"
 	"libs/go/blazebot/live"
 	"libs/go/blazebot/ping"
+	"libs/go/blazebot/promo"
 	"libs/go/blazebot/store"
 	"libs/go/blazebot/twitch"
 	"libs/go/blazebot/welcome"
@@ -39,6 +40,7 @@ func modules() []bot.Module {
 		welcome.New(),
 		levels.New(),
 		twitch.New(),
+		promo.New(),
 		live.New(),
 		audit.New(),
 	}
