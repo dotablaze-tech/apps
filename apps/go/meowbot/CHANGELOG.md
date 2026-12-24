@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.13](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.12...meowbot-1.0.13) (2026-12-24)
+
+### Bug Fixes
+
+* **meowbot:** ship an arm64 binary in the arm64 image ([ed8841d](https://github.com/dotablaze-tech/apps/commit/ed8841db120dbf5275c9cb7889649083790c7efc))
+
 ## [1.0.12](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.11...meowbot-1.0.12) (2026-12-24)
 
 ### Dependency Updates
