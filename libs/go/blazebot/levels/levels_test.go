@@ -241,12 +241,39 @@ func TestHighestTierReplacesLowerOnes(t *testing.T) {
 	wantRoles(t, gw.Discord, "+ember u", "-spark u")
 }
 
-// Lowering someone is never automatic: a higher tier role may be hand-given.
-func TestHigherTierRoleIsKept(t *testing.T) {
+// A threshold raised after they earned the role leaves a member holding a tier
+// above their level.
+func TestTierAboveLevelIsKeptAsTheOnlyTier(t *testing.T) {
 	gw, store := gateway(t, options{section: tiers})
 	store.set(guild, user, level10-15)
 	gw.Send(message("c", "flame"))
-	wantRoles(t, gw.Discord, "+ember u")
+	wantRoles(t, gw.Discord)
+
+	gw.Discord.Reset()
+	store.set(guild, user, level10-15)
+	gw.Send(message("c", "spark", "flame"))
+	wantRoles(t, gw.Discord, "-spark u")
+}
+
+func TestRoleSharedWithAHigherTierIsNotTaken(t *testing.T) {
+	gw, store := gateway(t, options{section: `"tiers":[{"level":5,"role_id":"a"},{"level":10,"role_id":"a"}]`})
+	store.set(guild, user, level5-15)
+	gw.Send(message("c", "a"))
+	wantRoles(t, gw.Discord)
+}
+
+func TestRoleOfAReachedTierDoesNotCountAsHigher(t *testing.T) {
+	gw, store := gateway(t, options{section: `"tiers":[{"level":5,"role_id":"a"},{"level":10,"role_id":"b"},{"level":20,"role_id":"a"}]`})
+	store.set(guild, user, level10-15)
+	gw.Send(message("c", "a"))
+	wantRoles(t, gw.Discord, "+b u", "-a u")
+}
+
+func TestStackedTiersKeepATierAboveLevel(t *testing.T) {
+	gw, store := gateway(t, options{section: tiers + `,"stack_tiers":true`})
+	store.set(guild, user, level10-15)
+	gw.Send(message("c", "flame"))
+	wantRoles(t, gw.Discord, "+spark u", "+ember u")
 }
 
 func TestStackedTiersKeepEveryEarnedRole(t *testing.T) {

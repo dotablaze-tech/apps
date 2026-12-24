@@ -111,8 +111,10 @@ messages and excluded channels (and their threads) earn nothing.
 | `levelup_message`      | `{user}` and `{level}` are replaced. Defaults to the text above                         |
 
 Tier roles are applied on level-up and, for everyone with XP, whenever the guild becomes available (each start). A role
-above a member's level is never removed, and roles not listed in `tiers` are never touched. The bot needs Manage Roles
-and its own role above the tier roles.
+above a member's level is never removed, so members keep a tier they earned before its threshold was raised; without
+`stack_tiers`, tiers they have reached are not held beside it, and the same goes for a higher tier given by hand.
+Announcements, `/rank` and `/levels stats` go by level, not by the role held. Roles not listed in `tiers` are never
+touched. The bot needs Manage Roles and its own role above the tier roles.
 
 A tier whose `name` is Spark, Ember, Flame, Blaze or Inferno (any case) shows its emblem on the level-up that reaches it
 and in `/rank` while it is the member's highest tier (replacing the avatar); announcing it needs Embed Links and Attach
