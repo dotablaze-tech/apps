@@ -2,7 +2,8 @@
 
 Discord bot written in Go, replacing the third-party bots on the Dotablaze server (MEE6, Streamcord, carl-bot). This app
 is the wiring; features live as modules in [`libs/go/blazebot`](../../../libs/go/blazebot). Today it has `/ping`,
-welcome messages with auto-roles, XP levels, Twitch go-live alerts, the Live role and the audit log.
+welcome messages with auto-roles, XP levels, Twitch go-live alerts, posts for members' own streams, the Live role and the
+audit log.
 
 ## Configuration
 
@@ -165,6 +166,28 @@ it first creates any missing schema. Source and target differ when rehearsing in
 - After a real run it fetches the leaderboard again and lists every row that differs, exiting non-zero if any does.
 - **Then restart the bot** (`kubectl rollout restart -n <namespace> deploy/<deployment>`). Tier roles for imported XP
   are granted by the backfill that runs at start, not by the import.
+
+### `promo`: members' own streams
+
+Posts a member's Twitch stream, link and title, when their Discord presence starts showing it. Off unless the section
+sets all three keys:
+
+```json
+"promo": {
+  "enabled": true,
+  "channel_id": "888888888888888888",
+  "min_level": 5
+}
+```
+
+`min_level` is the [level](#levels) a member needs when the stream starts; 5 matches the Spark tier.
+Members are posted at most once every 6 hours and once per stream, and nobody is pinged. `/promo off` opts the caller out
+and `/promo on` back in.
+
+Only members who show their streams in Discord (a connected Twitch account with activity sharing on) can be posted. A
+stream that began while the bot was not running is never posted. One that vanishes from the presence for under 30
+minutes counts as the same stream; that is kept in memory, so a stream longer than 6 hours can be posted twice if the
+bot restarts during such a gap.
 
 ### `twitch`: go-live alerts
 
@@ -363,8 +386,8 @@ transaction, tracked in `blazebot.schema_migrations`. Tables live in the `blazeb
 
 `0001_core` to `0005_welcome` ship the whole first-release schema: audit's message cache, member XP and the MEE6
 import snapshot, Twitch stream state and the welcome record. A schema change is a migration review on its own, so the
-feature modules build on these tables rather than adding files. A lower number can run after a higher one, so a new
-file may depend only on files already released. Never edit a file that has shipped.
+feature modules built on these tables rather than adding files; `0006_promo` came later, with its module. A lower number
+can run after a higher one, so a new file may depend only on files already released. Never edit a file that has shipped.
 
 The real-database migration test is skipped without a server URL. It creates a database of its own (the user needs
 CREATEDB), migrates it and drops it, so it leaves every other database alone:
