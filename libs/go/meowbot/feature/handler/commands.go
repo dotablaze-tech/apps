@@ -43,8 +43,17 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 		}
 
 		guildID := i.GuildID
+		commandName := i.ApplicationCommandData().Name
 
-		switch i.ApplicationCommandData().Name {
+		// A direct message carries no guild and no Member, which the handlers
+		// dereference; a panic here takes the whole bot down.
+		if guildID == "" {
+			embed := formatSimpleEmbed("🏠 Server Only", "Meow Bot commands only work in a server.", 0xFEE75C)
+			sendResponseEmbed(s, i, embed, guildID, commandName)
+			return
+		}
+
+		switch commandName {
 		case "count":
 			if gs, ok := loadStreak(ctx, s, i, "count"); ok {
 				handleCount(s, i, gs)
@@ -61,7 +70,7 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 			handleLeaderboard(ctx, s, i)
 
 		default:
-			util.Cfg.Logger.Warn("⚠️ Unknown command", "guildID", guildID, "command", i.ApplicationCommandData().Name)
+			util.Cfg.Logger.Warn("⚠️ Unknown command", "guildID", guildID, "command", commandName)
 		}
 	}
 }
@@ -354,6 +363,9 @@ func RegisterCommands(sess *discordgo.Session) error {
 
 	for _, cmd := range commands {
 		if util.Cfg.IsProd {
+			// Global commands are offered in direct messages unless limited.
+			// Discord only accepts contexts on global commands.
+			cmd.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextGuild}
 			_, err := sess.ApplicationCommandCreate(sess.State.User.ID, "", &cmd)
 			if err != nil {
 				util.Cfg.Logger.Error("❌ Failed to register command", "command", cmd.Name, "error", err)
@@ -524,7 +536,7 @@ func sendSuccessEmbed(
 
 func ComponentHandler(ctx context.Context) func(*discordgo.Session, *discordgo.InteractionCreate) {
 	return func(s *discordgo.Session, i *discordgo.InteractionCreate) {
-		if i.Type == discordgo.InteractionMessageComponent {
+		if i.Type == discordgo.InteractionMessageComponent && i.GuildID != "" {
 			handleLeaderboardPagination(ctx, s, i)
 			return
 		}
