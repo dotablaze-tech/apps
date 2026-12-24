@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.2.2](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.1...clipbot-0.2.2) (2026-12-24)
+
+### Bug Fixes
+
+* **clipbot:** ship an arm64 binary in the arm64 image ([5fedc1a](https://github.com/dotablaze-tech/apps/commit/5fedc1aecb8659d03899f23f67cf02180902bfc2))
+
 ## [0.2.1](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.0...clipbot-0.2.1) (2026-12-07)
 
 ### Bug Fixes
