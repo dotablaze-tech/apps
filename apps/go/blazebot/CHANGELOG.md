@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.5.3](https://github.com/dotablaze-tech/apps/compare/blazebot-0.5.2...blazebot-0.5.3) (2026-12-24)
+
+### Bug Fixes
+
+* **blazebot:** ship an arm64 binary in the arm64 image ([175658d](https://github.com/dotablaze-tech/apps/commit/175658d4baf998ed586d658aec9ae57a828b114c))
+
 ## [0.5.2](https://github.com/dotablaze-tech/apps/compare/blazebot-0.5.1...blazebot-0.5.2) (2026-12-23)
 
 ### Bug Fixes
