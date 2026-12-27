@@ -37,6 +37,7 @@ testem.log
 # System Files
 .DS_Store
 Thumbs.db
+__pycache__/
 
 .nx/cache
 .nx/workspace-data

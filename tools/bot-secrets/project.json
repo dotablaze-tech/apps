@@ -1,0 +1,15 @@
+{
+  "name": "bot-secrets",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "tools/bot-secrets",
+  "tags": ["type:tool", "language:python"],
+  "targets": {
+    "test": {
+      "command": "python3 -I test_store_bot_secrets.py",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*"]
+    }
+  }
+}
