@@ -337,7 +337,7 @@
           }
         }
 
-        function embed(slot, clip) {
+        function embed(slot, clip, signal) {
           const fr = slot.parentElement;
           const f = document.createElement('iframe');
           f.allow = 'autoplay; fullscreen';
@@ -355,6 +355,7 @@
           probe(f);
           return new Promise((res) => {
             f.addEventListener('load', res, { once: true });
+            signal.addEventListener('abort', res, { once: true });
             setTimeout(res, LOAD_GRACE_MS);
           });
         }
@@ -507,7 +508,7 @@
             await sleep(SLIDE_MS);
             status(`showing ${u.login}`);
             if (clip && !ctl.signal.aborted) {
-              await embed(slot, clip);
+              await embed(slot, clip, ctl.signal);
               await wait(clipMs(clip), ctl.signal);
             } else await wait(NO_CLIP_CARD_MS, ctl.signal);
             unembed(slot); // removing the iframe is what stops the audio, and it must go before the slide-out
@@ -619,7 +620,7 @@
               }
               cap.textContent = c.title || '';
               status(`clip ${idx}/${clips.length} ${c.id}`);
-              await embed(slot, c);
+              await embed(slot, c, ctl.signal);
               await wait(clipMs(c), ctl.signal);
             }
           }

@@ -121,3 +121,12 @@ test('reconnects and subscribes again after the server goes away', async () => {
   await page.open();
   assert.equal(page.socket().sent[0].request, 'Subscribe');
 });
+
+test('stop removes a player that is still loading at once', async () => {
+  const page = await ready();
+  await page.broadcast(shoutout('friend'));
+  await page.advance(800);
+  assert.notEqual(page.iframe(page.so), null);
+  await page.broadcast(stop);
+  assert.equal(page.iframe(page.so), null);
+});
