@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.2.3](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.2...clipbot-0.2.3) (2026-12-27)
+
+### Bug Fixes
+
+* **clipbot:** keep the clip key when Vault cannot be read ([6736a13](https://github.com/dotablaze-tech/apps/commit/6736a139edf1a00a21b950afe08f7c5c4648a694))
+
 ## [0.2.2](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.1...clipbot-0.2.2) (2026-12-24)
 
 ### Bug Fixes
