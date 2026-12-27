@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.8.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.7.0...blazebot-0.8.0) (2026-12-27)
+
+### Features
+
+* **bot-secrets:** store the bot keys as Kubernetes Secrets ([8f9e294](https://github.com/dotablaze-tech/apps/commit/8f9e2944ce56ebd4d5ca5edf2bbedf7346b64df2))
+
 ## [0.7.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.6.1...blazebot-0.7.0) (2026-12-24)
 
 ### Dependency Updates
