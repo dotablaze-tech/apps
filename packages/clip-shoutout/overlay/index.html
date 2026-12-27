@@ -597,7 +597,8 @@
               if (Date.now() < pausedUntil) {
                 blank();
                 status('paused for shoutout');
-                await sleep(pausedUntil - Date.now());
+                ctl = new AbortController();
+                await wait(pausedUntil - Date.now(), ctl.signal);
                 continue;
               }
               if (idx >= clips.length) {
@@ -647,6 +648,7 @@
                 400;
               ctl.abort();
             } else if (p.type === 'stop' || p.type === '_hidden') {
+              if (p.type === 'stop') pausedUntil = 0;
               ctl.abort();
             }
           });

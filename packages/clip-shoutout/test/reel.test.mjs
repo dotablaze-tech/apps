@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerReel, boot, clip, shoutout } from './stand-in.mjs';
+import { answerReel, boot, clip, shoutout, stop } from './stand-in.mjs';
 
 const clips = [clip('a'), clip('b'), clip('c')];
 
@@ -81,4 +81,16 @@ test('does not start a clip over a shoutout that arrives during the slide-in', a
   await page.broadcast(shoutout('friend'));
   await page.advance(800);
   assert.equal(page.iframe(page.reel), null);
+});
+
+test('stop ends the pause, since the shoutout it was for is gone', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await page.advance(800);
+  page.iframe(page.reel).fire('load');
+  await page.broadcast(shoutout('friend'));
+  await page.advance(2000);
+  await page.broadcast(stop);
+  await page.advance(800);
+  assert.notEqual(page.iframe(page.reel), null);
 });
