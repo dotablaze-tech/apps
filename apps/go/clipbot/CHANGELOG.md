@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.3.0](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.3...clipbot-0.3.0) (2026-12-27)
+
+### Features
+
+* **bot-secrets:** store the bot keys as Kubernetes Secrets ([8f9e294](https://github.com/dotablaze-tech/apps/commit/8f9e2944ce56ebd4d5ca5edf2bbedf7346b64df2))
+* **clipbot:** read the clip command from Twitch chat and reply there ([eef3c33](https://github.com/dotablaze-tech/apps/commit/eef3c3342650a3c7533bf18220edb42dcbfb0047))
+
 ## [0.2.3](https://github.com/dotablaze-tech/apps/compare/clipbot-0.2.2...clipbot-0.2.3) (2026-12-27)
 
 ### Bug Fixes
