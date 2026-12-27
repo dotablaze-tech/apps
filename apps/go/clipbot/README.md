@@ -67,3 +67,14 @@ the values as Kubernetes Secrets.
 ```bash
 npx nx run-many -t lint test build -p clipbot
 ```
+
+## End-to-end scenarios
+
+```bash
+TWITCH_CLI=/path/to/twitch go test -tags e2e -parallel 40 ./e2e
+```
+
+These run the built bot, unchanged, against a stand-in for Twitch: clips, permissions, bans, token refresh, rate limits and
+lost connections. They need no account and take about a minute. `TWITCH_CLI` adds a run against Twitch's own
+[test tool](https://dev.twitch.tv/docs/cli/). `CLIPBOT_BINARY` tests another build, and `CLIPBOT_LONG=1` with
+`-timeout 95m` adds an hour-long stream. CI does not run them.
