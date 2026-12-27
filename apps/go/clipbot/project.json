@@ -101,7 +101,7 @@
       "options": {
         "commands": [
           {
-            "command": "docker run --rm -p 8080:8080 -e CLIP_KEY -e TWITCH_CLIENT_ID -e TWITCH_CLIENT_SECRET -e TWITCH_REFRESH_TOKEN -e TWITCH_BROADCASTER_ID dotablaze/clipbot:latest",
+            "command": "docker run --rm -p 8080:8080 -e CLIP_COMMAND -e CLIP_ALLOW -e TWITCH_CLIENT_ID -e TWITCH_CLIENT_SECRET -e TWITCH_REFRESH_TOKEN -e TWITCH_BROADCASTER_ID -e TWITCH_BOT_ID dotablaze/clipbot:latest",
             "forwardAllArgs": false
           }
         ],
