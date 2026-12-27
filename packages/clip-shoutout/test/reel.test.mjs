@@ -66,3 +66,19 @@ test('pauses for a shoutout and resumes afterwards', async () => {
   await page.advance(1600 + 11_000 + 4000 + 400 + 800);
   assert.notEqual(page.clipId(page.reel), null);
 });
+
+test('does not start a clip over a shoutout that arrives during the fetch', async () => {
+  const page = await ready();
+  await page.broadcast(shoutout('friend'));
+  await answerReel(page, clips);
+  await page.advance(800);
+  assert.equal(page.iframe(page.reel), null);
+});
+
+test('does not start a clip over a shoutout that arrives during the slide-in', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await page.broadcast(shoutout('friend'));
+  await page.advance(800);
+  assert.equal(page.iframe(page.reel), null);
+});

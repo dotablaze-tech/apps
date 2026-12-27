@@ -611,13 +611,15 @@
                   await sleep(15000);
                   continue;
                 } else idx = 0;
+                continue; // a shoutout or a hide may have arrived during the fetch
               }
-              const c = clips[idx++];
               ctl = new AbortController();
               if (box.classList.contains('hide')) {
                 box.classList.remove('hide');
                 await sleep(SLIDE_MS);
+                if (!obsVisible || Date.now() < pausedUntil) continue;
               }
+              const c = clips[idx++];
               cap.textContent = c.title || '';
               status(`clip ${idx}/${clips.length} ${c.id}`);
               await embed(slot, c, ctl.signal);
