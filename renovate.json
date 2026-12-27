@@ -32,6 +32,14 @@
       "matchPackageNames": ["conventional-changelog-conventionalcommits"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "meowbotdb is a local development image that no deployed bot uses, and a new Postgres major cannot start on an existing data directory. Move it by hand when the shared cluster changes major.",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["apps/database/meowbotdb/**"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }
