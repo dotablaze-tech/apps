@@ -1,8 +1,9 @@
-//go:build e2e
+//go:build e2e && linux
 
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,8 +27,7 @@ func TestViewerAsksForAClip(t *testing.T) {
 	w.say(line{id: "own", chatter: botID, login: "dotablazebot", text: "!clip"})
 	w.say(line{id: "one", chatter: "13", login: "viewer", text: "!CLIP that was great"})
 	w.expectReply("Clip by viewer: https://clips.twitch.tv/Clip1", "one", 15*time.Second)
-	// Twitch delivers at least once, and the cooldowns are running.
-	w.say(line{id: "one", chatter: "13", login: "viewer", text: "!clip"})
+	// The channel cooldown is running.
 	w.say(line{id: "two", chatter: "14", login: "other", text: "!clip"})
 	time.Sleep(3 * time.Second)
 	if n := w.get(func() int { return w.clips }); n != 1 || len(w.replies()) != 1 {
@@ -35,6 +35,13 @@ func TestViewerAsksForAClip(t *testing.T) {
 	}
 	// The channel cooldown ends after 30s, the first viewer's own after 60s.
 	time.Sleep(28 * time.Second)
+	// Twitch delivers at least once. A new viewer's name on it, with both
+	// cooldowns clear, leaves only deduplication to stop a second clip.
+	w.say(line{id: "one", chatter: "15", login: "third", text: "!clip"})
+	time.Sleep(time.Second)
+	if n := w.get(func() int { return w.clips }); n != 1 {
+		t.Errorf("%d clips after a redelivery, want 1", n)
+	}
 	w.say(line{id: "three", chatter: "13", login: "viewer", text: "!clip"})
 	w.say(line{id: "four", chatter: "14", login: "other", text: "!clip"})
 	w.expectReply("Clip by other: https://clips.twitch.tv/Clip2", "four", 15*time.Second)
@@ -183,7 +190,11 @@ func TestTwitchHasTroubleAtStart(t *testing.T) {
 func TestBotIsBanned(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.onSubscribe = refuse(403, "subscription missing proper authorization")
+	// An explanation that quotes our secrets back must not carry them into the log.
+	w.onSubscribe = func(rw http.ResponseWriter, r *http.Request) bool {
+		echo := strings.Join([]string{clientSecret, refreshToken, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")}, " ")
+		return refuse(403, "subscription missing proper authorization "+echo)(rw, r)
+	}
 	w.start()
 	w.until("explains itself", 5*time.Second, func() bool {
 		return w.logged("is the bot account banned from the channel?") && w.logged(`"retry_in":"5m0s"`)
@@ -209,12 +220,18 @@ func TestTwitchReplacesTheRefreshToken(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.refresh = "rotated-refresh"
+	used := false // the old token works once
 	w.onToken = func(rw http.ResponseWriter, r *http.Request) bool {
 		_ = r.ParseForm()
-		if r.PostForm.Get("refresh_token") != refreshToken {
+		first := false
+		w.set(func() {
+			if !used && r.PostForm.Get("refresh_token") == refreshToken {
+				used, first, w.access = true, true, "e2e-access-token-0"
+			}
+		})
+		if !first {
 			return false
 		}
-		w.set(func() { w.access = "e2e-access-token-0" })
 		answer(rw, 200, map[string]any{"access_token": "e2e-access-token-0", "refresh_token": "rotated-refresh", "expires_in": 14400})
 		return true
 	}
@@ -345,9 +362,11 @@ func TestSubscriptionIsRevoked(t *testing.T) {
 func TestMissingSettings(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"CLIP_COMMAND", "CLIP_ALLOW", "TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET", "TWITCH_REFRESH_TOKEN", "TWITCH_BROADCASTER_ID", "TWITCH_BOT_ID"} {
-		cmd := exec.Command(binary)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		cmd := child(exec.CommandContext(ctx, binary))
 		cmd.Env = newWorld(t).env(name + "=")
 		out, _ := cmd.CombinedOutput()
+		cancel()
 		if cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), name) {
 			t.Errorf("without %s: exit %d, %q", name, cmd.ProcessState.ExitCode(), out)
 		}
@@ -358,10 +377,15 @@ func TestHealthcheckCommand(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t).start()
 	w.ready()
-	check := exec.Command(binary, "healthcheck")
+	check := child(exec.Command(binary, "healthcheck"))
 	check.Env = []string{"PORT=" + w.probe}
 	if out, err := check.CombinedOutput(); err != nil {
 		t.Errorf("%v: %s", err, out)
+	}
+	down := child(exec.Command(binary, "healthcheck"))
+	down.Env = []string{"PORT=" + unusedPort(t)}
+	if out, err := down.CombinedOutput(); err == nil {
+		t.Errorf("healthy with nothing listening: %s", out)
 	}
 }
 
@@ -369,7 +393,7 @@ func TestHealthcheckCommand(t *testing.T) {
 // and a chat that stays quiet in between.
 func TestLongStream(t *testing.T) {
 	if os.Getenv("CLIPBOT_LONG") == "" {
-		t.Skip("set CLIPBOT_LONG=1 and -timeout 90m")
+		t.Skip("set CLIPBOT_LONG=1 and -timeout 95m")
 	}
 	t.Parallel()
 	w := newWorld(t)

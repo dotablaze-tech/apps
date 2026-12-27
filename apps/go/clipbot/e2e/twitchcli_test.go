@@ -1,4 +1,4 @@
-//go:build e2e
+//go:build e2e && linux
 
 package e2e
 
@@ -28,7 +28,6 @@ type official struct {
 	cli, home     string
 	bot, streamer string
 	id, secret    string
-	token         string
 
 	send     sync.Mutex
 	toBot    *websocket.Conn
@@ -45,7 +44,7 @@ const (
 )
 
 func (o *official) command(args ...string) *exec.Cmd {
-	c := exec.Command(o.cli, args...)
+	c := child(exec.Command(o.cli, args...))
 	c.Env = append(os.Environ(), "HOME="+o.home)
 	return c
 }
@@ -213,7 +212,13 @@ func TestAgainstTwitchCLI(t *testing.T) {
 		var got map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&got)
 		got["refresh_token"] = refreshToken
-		o.set(func() { o.access, _ = got["access_token"].(string); o.issued++ })
+		o.set(func() {
+			o.access, _ = got["access_token"].(string)
+			o.issued++
+			if o.access != "" {
+				o.secrets = append(o.secrets, o.access)
+			}
+		})
 		answer(rw, resp.StatusCode, got)
 		return true
 	}
