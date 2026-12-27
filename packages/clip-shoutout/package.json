@@ -1,0 +1,16 @@
+{
+  "name": "@dotablaze-tech/clip-shoutout",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Clip shoutout (!so and raids) and BRB clip reel for the dotablaze stream: Streamer.bot actions and an OBS browser-source overlay.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "nx": {
+    "name": "clip-shoutout",
+    "tags": [
+      "type:widget"
+    ]
+  }
+}

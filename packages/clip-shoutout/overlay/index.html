@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dotablaze clip overlay</title>
+    <!--
+  Twitch's clip embed only autoplays, and keeps playing, while its iframe is fully visible:
+  opacity 1, no transform other than translation, nothing painted over it, at least 400x300
+  (IntersectionObserver v2 isVisible, checked inside the embed). So the iframe is only created
+  after the panel has finished sliding in, is removed before it slides out, and no tag, caption
+  or card may overlap it.
+-->
+    <style>
+      @font-face {
+        font-family: Anton;
+        src: url('fonts/Anton-Regular.ttf');
+      }
+      @font-face {
+        font-family: BarlowC;
+        font-weight: 600;
+        src: url('fonts/BarlowCondensed-SemiBold.ttf');
+      }
+      @font-face {
+        font-family: BarlowC;
+        font-weight: 800;
+        src: url('fonts/BarlowCondensed-ExtraBold.ttf');
+      }
+      :root {
+        --cyan: #00f2ff;
+        --navy: #071a33;
+        --ink: #04101f;
+        --red: #f20000;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        position: relative;
+        font-family: BarlowC, sans-serif;
+        background-size: cover;
+      }
+
+      .frame {
+        position: relative;
+        background: var(--ink);
+        border: 8px solid var(--navy);
+        border-radius: 24px;
+        box-shadow: 22px 22px 0 rgba(7, 26, 51, 0.18);
+      }
+      .frame .slot,
+      .frame iframe {
+        display: block;
+        border: 0;
+      }
+      .tag {
+        position: absolute;
+        white-space: nowrap;
+        font: 800 30px/1 BarlowC;
+        color: var(--ink);
+        background: var(--cyan);
+        padding: 9px 16px;
+        border-radius: 10px;
+        letter-spacing: 2px;
+        box-shadow: 6px 6px 0 rgba(7, 26, 51, 0.25);
+      }
+
+      /* ---- shoutout ---- */
+      #so {
+        position: absolute;
+        width: 760px;
+        transition:
+          transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1.1),
+          opacity 0.5s;
+      }
+      #so.tr {
+        right: 64px;
+        top: 64px;
+      }
+      #so.tl {
+        left: 64px;
+        top: 64px;
+      }
+      #so.br {
+        right: 64px;
+        bottom: 64px;
+      }
+      #so.bl {
+        left: 64px;
+        bottom: 64px;
+      }
+      #so.c {
+        left: 580px;
+        top: 200px;
+      }
+      #so.hide {
+        opacity: 0;
+      }
+      #so.tr.hide,
+      #so.br.hide {
+        transform: translateX(880px);
+      }
+      #so.tl.hide,
+      #so.bl.hide {
+        transform: translateX(-880px);
+      }
+      #so.c.hide {
+        transform: translateY(80px);
+      }
+      #so .frame {
+        width: 760px;
+        height: 444px;
+      }
+      #so.noclip .frame {
+        display: none;
+      }
+      .card {
+        position: relative;
+        margin-top: 18px;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        padding: 22px 30px 22px 22px;
+        border: 6px solid var(--navy);
+        border-radius: 22px;
+        color: var(--navy);
+        background: linear-gradient(
+          120deg,
+          #f2feff 0%,
+          #b4f8ff 30%,
+          #3eebff 62%,
+          #00c2ff 100%
+        );
+        box-shadow: 16px 16px 0 rgba(7, 26, 51, 0.18);
+      }
+      #so.noclip .card {
+        margin-top: 0;
+      }
+      .avatar {
+        flex: none;
+        width: 116px;
+        height: 116px;
+        border-radius: 50%;
+        border: 6px solid var(--navy);
+        background: var(--navy) center/cover no-repeat;
+      }
+      .avatar.none {
+        display: none;
+      }
+      .txt {
+        min-width: 0;
+        flex: 1;
+      }
+      .kicker {
+        font: 800 26px/1 BarlowC;
+        letter-spacing: 7px;
+        text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        white-space: nowrap;
+      }
+      .kicker:before {
+        content: '';
+        width: 54px;
+        height: 10px;
+        background: var(--red);
+        display: block;
+      }
+      .name {
+        font: 400 72px/1.02 Anton;
+        letter-spacing: 1px;
+        white-space: nowrap;
+        overflow: hidden;
+        margin: 8px 0 6px;
+      }
+      .follow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font: 600 34px/1.1 BarlowC;
+        letter-spacing: 1px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .follow svg {
+        width: 30px;
+        height: 30px;
+        fill: #9146ff;
+        flex: none;
+      }
+      .follow b {
+        font-weight: 800;
+      }
+      .game {
+        font: 600 26px/1.2 BarlowC;
+        letter-spacing: 1px;
+        opacity: 0.78;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 4px;
+      }
+      .game:empty {
+        display: none;
+      }
+
+      /* ---- reel: tag above and caption below the frame, never on top of the embed ---- */
+      #reel {
+        position: absolute;
+        transition: opacity 0.5s;
+      }
+      #reel.hide {
+        opacity: 0;
+      }
+      #reel .tag {
+        left: 0;
+        top: -62px;
+      }
+      /* Beside the tag, stopping short of the BRB character art that overlaps the frame's top right. */
+      #reel .caption {
+        position: absolute;
+        left: 232px;
+        top: -58px;
+        max-width: 360px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font: 600 30px/1.2 BarlowC;
+        letter-spacing: 1px;
+        color: #fff;
+        background: var(--navy);
+        padding: 6px 16px;
+        border-radius: 10px;
+      }
+      #reel .caption:empty {
+        display: none;
+      }
+
+      #status {
+        position: absolute;
+        left: 16px;
+        bottom: 16px;
+        font: 600 22px/1 BarlowC;
+        padding: 6px 12px;
+        border-radius: 8px;
+        color: #fff;
+        background: rgba(7, 26, 51, 0.85);
+        display: none;
+      }
+      body.debug #status {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="so" class="hide">
+      <div class="frame"><div class="slot"></div></div>
+      <div class="card">
+        <div class="avatar"></div>
+        <div class="txt">
+          <div class="kicker">Shoutout</div>
+          <div class="name"></div>
+          <div class="follow">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"
+              /></svg
+            ><span>Go follow <b class="login"></b></span>
+          </div>
+          <div class="game"></div>
+        </div>
+      </div>
+    </div>
+    <div id="reel" class="hide">
+      <span class="tag">&#9654; HIGHLIGHTS</span>
+      <div class="frame"><div class="slot"></div></div>
+      <div class="caption"></div>
+    </div>
+    <div id="status">connecting</div>
+
+    <script>
+      (() => {
+        const q = new URLSearchParams(location.search);
+        const MODE = q.get('mode') === 'reel' ? 'reel' : 'shoutout';
+        const WS_URL = q.get('ws') || 'ws://127.0.0.1:8080/';
+        const CHANNEL = (q.get('channel') || 'dotablaze').toLowerCase();
+        const REEL_ACTION = q.get('action') || 'Clip Reel - Fetch';
+        const REEL_COUNT = +(q.get('count') || 40);
+        // The clip embed only renders when its parent equals the hostname serving this page.
+        const PARENT = q.get('parent') || location.hostname || 'localhost';
+        const DEBUG = q.get('debug') === '1';
+        const MAX_CLIP_S = 62;
+        const LOAD_GRACE_MS = 4000;
+        const SLIDE_MS = 800;
+        const NO_CLIP_CARD_MS = 9000;
+        const FRAME = (q.get('frame') || '880,245,900,506')
+          .split(',')
+          .map(Number);
+
+        if (DEBUG) document.body.classList.add('debug');
+        if (q.get('bg'))
+          document.body.style.backgroundImage = `url("${q.get('bg')}")`;
+        const $ = (s, r = document) => r.querySelector(s);
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        let state = 'connecting',
+          vis = '';
+        const status = (t) => {
+          if (t) state = t;
+          $('#status').textContent =
+            `${MODE} | ${state}${vis ? ' | ' + vis : ''}`;
+        };
+
+        // Debug only: the same IntersectionObserver v2 check the embed applies to itself, shown in the status chip.
+        function probe(iframe) {
+          if (!DEBUG || !('IntersectionObserver' in window)) return;
+          try {
+            new IntersectionObserver(
+              ([e]) => {
+                if (!iframe.isConnected) return;
+                window.__dzVisible = e.isVisible;
+                vis = `embed visible=${e.isVisible} ratio=${e.intersectionRatio.toFixed(2)}`;
+                status();
+              },
+              { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 },
+            ).observe(iframe);
+          } catch {
+            /* trackVisibility unsupported */
+          }
+        }
+
+        function embed(slot, clip) {
+          const fr = slot.parentElement;
+          const f = document.createElement('iframe');
+          f.allow = 'autoplay; fullscreen';
+          f.width = fr.clientWidth;
+          f.height = fr.clientHeight;
+          f.src =
+            'https://clips.twitch.tv/embed?' +
+            new URLSearchParams({
+              clip: clip.id,
+              parent: PARENT,
+              autoplay: 'true',
+              muted: 'false',
+            });
+          slot.replaceChildren(f);
+          probe(f);
+          return new Promise((res) => {
+            f.addEventListener('load', res, { once: true });
+            setTimeout(res, LOAD_GRACE_MS);
+          });
+        }
+        const unembed = (slot) => {
+          slot.replaceChildren();
+          vis = '';
+        };
+        const clipMs = (c) =>
+          (Math.min(MAX_CLIP_S, +c.duration > 0 ? +c.duration : 30) + 1) * 1000;
+
+        // Resolves after `ms`, or early when the abort signal fires (!stop, OBS hiding the source, a shoutout pausing the reel).
+        function wait(ms, signal) {
+          return new Promise((res) => {
+            if (signal.aborted) return res();
+            const t = setTimeout(res, ms);
+            signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(t);
+                res();
+              },
+              { once: true },
+            );
+          });
+        }
+
+        // OBS fires this when the source is shown or hidden. A hidden CEF page fails the embed's
+        // visibility check and Twitch pauses the clip, so modes stop and later start a fresh clip.
+        let obsVisible = true,
+          onObsShow = [];
+        window.addEventListener('obsSourceVisibleChanged', (e) => {
+          obsVisible = !!(e.detail && e.detail.visible);
+          handlers.forEach((h) =>
+            h({ kind: 'dz.clip', type: obsVisible ? '_shown' : '_hidden' }),
+          );
+          if (obsVisible) {
+            onObsShow.forEach((f) => f());
+            onObsShow = [];
+          }
+        });
+        const whenShown = () =>
+          obsVisible
+            ? Promise.resolve()
+            : new Promise((r) => onObsShow.push(r));
+
+        // ---------------- WebSocket ----------------
+        let ws,
+          backoff = 1000;
+        const handlers = [];
+        function send(obj) {
+          if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+        }
+        function connect() {
+          status('connecting');
+          ws = new WebSocket(WS_URL);
+          ws.onopen = () => {
+            backoff = 1000;
+            status('connected');
+            send({
+              request: 'Subscribe',
+              id: 'dz-clip-sub',
+              events: { General: ['Custom'] },
+            });
+            handlers.forEach((h) => h({ kind: 'dz.clip', type: '_connected' }));
+          };
+          ws.onmessage = (e) => {
+            let m;
+            try {
+              m = JSON.parse(e.data);
+            } catch {
+              return;
+            }
+            if (m.request === 'Hello' && m.authentication)
+              console.warn(
+                'Streamer.bot WebSocket auth is on; this overlay expects it off.',
+              );
+            let p =
+              m.event &&
+              m.event.source === 'General' &&
+              m.event.type === 'Custom'
+                ? m.data
+                : m;
+            // Accept the payload as an object or a JSON string, possibly nested under data.
+            for (let i = 0; i < 3 && p; i++) {
+              if (typeof p === 'string') {
+                try {
+                  p = JSON.parse(p);
+                } catch {
+                  return;
+                }
+              }
+              if (p.kind === 'dz.clip') return handlers.forEach((h) => h(p));
+              p = p.data;
+            }
+          };
+          ws.onclose = () => {
+            status(`reconnecting in ${backoff / 1000}s`);
+            setTimeout(connect, backoff);
+            backoff = Math.min(backoff * 2, 10000);
+          };
+          ws.onerror = () => ws.close();
+        }
+
+        // ---------------- shoutout mode ----------------
+        function shoutoutMode() {
+          const box = $('#so'),
+            slot = $('.slot', box);
+          box.classList.add(
+            ['tr', 'tl', 'br', 'bl', 'c'].includes(q.get('pos'))
+              ? q.get('pos')
+              : 'tr',
+          );
+          const queue = [];
+          let busy = false,
+            ctl = null,
+            current = '';
+
+          function fit(el, fs, min) {
+            el.style.fontSize = fs + 'px';
+            while (el.scrollWidth > el.clientWidth && fs > min) {
+              fs -= 2;
+              el.style.fontSize = fs + 'px';
+            }
+          }
+          async function play(item) {
+            ctl = new AbortController();
+            const u = item.user || {},
+              clip = item.clip;
+            current = u.login;
+            $('.kicker', box).textContent =
+              item.reason === 'raid'
+                ? item.viewers > 0
+                  ? `Raid! ${item.viewers} incoming`
+                  : 'Raid incoming'
+                : 'Shoutout';
+            $('.name', box).textContent = u.display || u.login;
+            $('.login', box).textContent = `twitch.tv/${u.login}`;
+            $('.game', box).textContent = u.game
+              ? `Last seen playing ${u.game}`
+              : '';
+            const av = $('.avatar', box);
+            av.classList.toggle('none', !u.avatar);
+            av.style.backgroundImage = u.avatar ? `url("${u.avatar}")` : '';
+            box.classList.toggle('noclip', !clip);
+            await document.fonts.ready;
+            fit($('.name', box), 72, 34);
+            fit($('.follow', box), 34, 22);
+            await whenShown();
+            box.classList.remove('hide');
+            await sleep(SLIDE_MS);
+            status(`showing ${u.login}`);
+            if (clip && !ctl.signal.aborted) {
+              await embed(slot, clip);
+              await wait(clipMs(clip), ctl.signal);
+            } else await wait(NO_CLIP_CARD_MS, ctl.signal);
+            unembed(slot); // removing the iframe is what stops the audio, and it must go before the slide-out
+            box.classList.add('hide');
+            await sleep(SLIDE_MS);
+            current = '';
+            status('idle');
+          }
+          async function pump() {
+            if (busy) return;
+            busy = true;
+            while (queue.length) {
+              await play(queue.shift());
+              await sleep(400);
+            }
+            busy = false;
+          }
+          handlers.push((p) => {
+            if (p.type === 'shoutout' && p.user && p.user.login) {
+              if (
+                p.user.login === current ||
+                queue.some((x) => x.user.login === p.user.login)
+              )
+                return;
+              queue.push(p);
+              pump();
+            } else if (p.type === 'stop' || p.type === '_hidden') {
+              if (p.type === 'stop') queue.length = 0;
+              if (ctl) ctl.abort();
+            }
+          });
+        }
+
+        // ---------------- reel mode ----------------
+        function reelMode() {
+          const box = $('#reel'),
+            fr = $('.frame', box),
+            slot = $('.slot', box),
+            cap = $('.caption', box);
+          const [x, y, w, h] = FRAME;
+          Object.assign(box.style, { left: x + 'px', top: y + 'px' });
+          Object.assign(fr.style, { width: w + 'px', height: h + 'px' });
+
+          let clips = [],
+            idx = 0,
+            reqId = '',
+            pending = null,
+            ctl = new AbortController(),
+            pausedUntil = 0,
+            running = false;
+          const shuffle = (a) => {
+            for (let i = a.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+          };
+          const blank = () => {
+            unembed(slot);
+            box.classList.add('hide');
+          };
+
+          function request() {
+            reqId = 'reel-' + Date.now();
+            send({
+              request: 'DoAction',
+              id: reqId,
+              action: { name: REEL_ACTION },
+              args: { channel: CHANNEL, count: REEL_COUNT, requestId: reqId },
+            });
+            return new Promise((res) => {
+              pending = res;
+              setTimeout(() => res(null), 10000);
+            });
+          }
+          async function loop() {
+            if (running) return;
+            running = true;
+            for (;;) {
+              if (!obsVisible) {
+                blank();
+                status('source hidden');
+                await whenShown();
+                continue;
+              }
+              if (Date.now() < pausedUntil) {
+                blank();
+                status('paused for shoutout');
+                await sleep(pausedUntil - Date.now());
+                continue;
+              }
+              if (idx >= clips.length) {
+                const list = await request();
+                if (list && list.length) {
+                  clips = shuffle(list.slice());
+                  idx = 0;
+                } else if (!clips.length) {
+                  blank();
+                  status('no clips yet');
+                  await sleep(15000);
+                  continue;
+                } else idx = 0;
+              }
+              const c = clips[idx++];
+              ctl = new AbortController();
+              if (box.classList.contains('hide')) {
+                box.classList.remove('hide');
+                await sleep(SLIDE_MS);
+              }
+              cap.textContent = c.title || '';
+              status(`clip ${idx}/${clips.length} ${c.id}`);
+              await embed(slot, c);
+              await wait(clipMs(c), ctl.signal);
+            }
+          }
+          handlers.push((p) => {
+            if (p.type === '_connected') loop();
+            else if (
+              p.type === 'reel' &&
+              (p.requestId === reqId ||
+                (!p.requestId && p.channel === CHANNEL)) &&
+              pending
+            ) {
+              const r = pending;
+              pending = null;
+              r(Array.isArray(p.clips) ? p.clips.filter((c) => c && c.id) : []);
+            } else if (p.type === 'shoutout' && q.get('yield') !== '0') {
+              // Give way to a shoutout so two clips never play audio at once when both sources are on screen.
+              // Shoutouts queue one after another, so each one extends the pause rather than restarting it.
+              pausedUntil =
+                Math.max(pausedUntil, Date.now()) +
+                2 * SLIDE_MS +
+                (p.clip ? clipMs(p.clip) + LOAD_GRACE_MS : NO_CLIP_CARD_MS) +
+                400;
+              ctl.abort();
+            } else if (p.type === 'stop' || p.type === '_hidden') {
+              ctl.abort();
+            }
+          });
+        }
+
+        (MODE === 'reel' ? reelMode : shoutoutMode)();
+        connect();
+      })();
+    </script>
+  </body>
+</html>
