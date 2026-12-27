@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { answerReel, boot, clip, shoutout } from './stand-in.mjs';
+
+const clips = [clip('a'), clip('b'), clip('c')];
+
+async function ready() {
+  const page = await boot('?mode=reel&channel=SomeChannel');
+  await page.open();
+  return page;
+}
+
+// One full turn: slide in if needed, record the clip, run it to its end.
+async function turn(page) {
+  await page.advance(800);
+  const id = page.clipId(page.reel);
+  page.iframe(page.reel).fire('load');
+  await page.advance(11_000);
+  return id;
+}
+
+test('asks Streamer.bot for the channel clips and cycles through all of them', async () => {
+  const page = await ready();
+  const req = page.socket().sent.at(-1);
+  assert.equal(req.action.name, 'Clip Reel - Fetch');
+  assert.equal(req.args.channel, 'somechannel');
+  assert.equal(req.args.count, 40);
+  await answerReel(page, clips);
+  await page.advance(800);
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    const id = page.clipId(page.reel);
+    assert.equal(page.text(page.reel, '.caption'), `title ${id}`);
+    seen.push(id);
+    page.iframe(page.reel).fire('load');
+    await page.advance(11_000);
+  }
+  assert.deepEqual(seen.sort(), ['a', 'b', 'c']);
+  assert.equal(
+    page.socket().sent.filter((m) => m.request === 'DoAction').length,
+    2,
+    'fetches a fresh list once every clip has played',
+  );
+});
+
+test('stays hidden while there are no clips and retries', async () => {
+  const page = await ready();
+  await answerReel(page, []);
+  assert.equal(page.hidden(page.reel), true);
+  await page.advance(15_000);
+  await answerReel(page, clips);
+  await page.advance(800);
+  assert.equal(page.hidden(page.reel), false);
+  assert.notEqual(page.clipId(page.reel), null);
+});
+
+test('pauses for a shoutout and resumes afterwards', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await turn(page);
+  page.iframe(page.reel).fire('load');
+  await page.broadcast(shoutout('friend'));
+  assert.equal(page.iframe(page.reel), null);
+  assert.equal(page.hidden(page.reel), true);
+  // two slides + clip + 1s + load grace + gap
+  await page.advance(1600 + 11_000 + 4000 + 400 + 800);
+  assert.notEqual(page.clipId(page.reel), null);
+});

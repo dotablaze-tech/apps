@@ -1,0 +1,192 @@
+# clip-shoutout
+
+Clip shoutout and BRB clip reel.
+
+`!so <name>` (mods, broadcaster) and every incoming raid post a chat shoutout,
+send Twitch's official shoutout and play a random recent clip of that channel
+on stream. The BRB scene's highlight frame cycles dotablaze's own clips.
+
+```bash
+npx nx test clip-shoutout      # node --test, no browser, Streamer.bot or OBS needed
+```
+
+```
+Twitch ──> Streamer.bot (C# actions) ──WebsocketBroadcastJson──> ws://127.0.0.1:8080
+                │                                                   │ General.Custom
+                └─ HTTP Server 127.0.0.1:7474 /clipso/ ──serves──> overlay/index.html (OBS browser source)
+                                                                    └─ iframe clips.twitch.tv/embed?parent=127.0.0.1
+```
+
+## Why it is hosted this way
+
+- Twitch no longer gives MP4 URLs for other channels' clips, so clips play
+  through the official embed, whose `parent` must match the page's host.
+- Twitch's embed sends `Content-Security-Policy: frame-ancestors http://127.0.0.1:* https://127.0.0.1:*`
+  for `parent=127.0.0.1` (same for `localhost`), so a plain-http page on
+  127.0.0.1 is accepted. Checked with `curl -sI "https://clips.twitch.tv/embed?clip=X&parent=127.0.0.1"`
+  on 2026-11-30, and in headless Chrome, where the player loaded inside the page.
+- An OBS "Local file" source is served as `http://absolute/...`. Twitch answers
+  `parent=absolute` with `frame-ancestors https://absolute` (https only), so a
+  local file cannot embed clips.
+- Streamer.bot 1.0's HTTP Server can map a URL path to a folder, so the page
+  is served by the program that is already running. Nothing new starts with
+  Windows, and the page holds no secrets.
+- OBS launches CEF with `--autoplay-policy=no-user-gesture-required`
+  (obs-browser `browser-app.cpp`), so the clip starts with sound and no click.
+- Twitch's embed only autoplays, and keeps playing, while its iframe is fully
+  visible: opacity 1, no transform other than a move, nothing drawn over it, at
+  least 400x300 (`embed_ap_enforcement` checks in the player JS). The overlay
+  only creates the iframe once the panel has finished sliding in, removes it
+  before sliding out, and keeps every tag and caption off the video.
+
+## Files
+
+| Path                                                    | What                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `overlay/index.html`, `overlay/fonts/`                  | the browser-source page, both modes                                                              |
+| `streamerbot/*.cs`, `streamerbot/SETUP.md`              | the three C# actions and the click-by-click setup                                                |
+| `rig/serve-overlay.ps1`, `rig/serve-overlay-hidden.vbs` | static server and its hidden launcher; this is what serves the page on the rig today (port 7474) |
+| `rig/shoutout-history.ps1`                              | lists what Streamer.bot logged                                                                   |
+| `test/`                                                 | runs the page's script against a stand-in WebSocket and DOM                                      |
+| `tools/fake_streamerbot.py`                             | stand-in server for looking at the page in a real browser                                        |
+
+The fonts are Anton and Barlow Condensed, shared under the SIL Open Font License 1.1
+(`overlay/fonts/OFL-*.txt`).
+
+## Overlay URL parameters
+
+| Param     | Default                |                                                              |
+| --------- | ---------------------- | ------------------------------------------------------------ |
+| `mode`    | `shoutout`             | `reel` for the BRB clip reel                                 |
+| `pos`     | `tr`                   | shoutout corner: `tr` `tl` `br` `bl` `c`                     |
+| `channel` | `dotablaze`            | reel channel                                                 |
+| `frame`   | `880,245,900,506`      | reel frame x,y,w,h on the 1920x1080 canvas (V1 BRB)          |
+| `count`   | `40`                   | reel: top clips requested                                    |
+| `yield`   | `1`                    | reel pauses while a shoutout plays; `0` to disable           |
+| `ws`      | `ws://127.0.0.1:8080/` | Streamer.bot WebSocket                                       |
+| `debug`   | off                    | `1` shows a status chip: connection, state, `embed visible=` |
+
+## Install on the rig
+
+`<INSTALL_DIR>` is the folder on the rig that holds `overlay/` and `rig/`; `<STREAMERBOT_DIR>`
+is the folder that holds Streamer.bot. Replace both after copying (the placeholder is in
+`rig/serve-overlay-hidden.vbs`).
+
+Back up first: OBS `Main.json` as `Main.json.pre-clipso`, and a copy of
+Streamer.bot's `data/` folder (with Streamer.bot closed or right after Save).
+
+1. Copy `overlay/` (and `rig/` for the fallback) to the rig, into
+   `<INSTALL_DIR>\`. No other files are needed on the rig.
+2. Streamer.bot: follow `streamerbot/SETUP.md` (HTTP Server mapping
+   `clipso` to that folder, Auto Start on, three actions, two commands).
+3. Check the page loads: open `http://127.0.0.1:7474/clipso/index.html?debug=1`
+   in a browser on the rig. The chip should read `shoutout | connected`.
+   - If the mapping URL differs (shows 404), try `http://127.0.0.1:7474/clipso/`
+     and check the HTTP Server's Requests log for the path it expects.
+   - If the mapping cannot serve the folder at all, use the static server:
+     `rig\serve-overlay.ps1` started through `rig\serve-overlay-hidden.vbs`
+     (`wscript.exe`, window style 0) from a Task Scheduler task "At log on".
+     Do not start it with `powershell -WindowStyle Hidden`: Windows 11's
+     Terminal ignores the flag and leaves the window open. The live rig runs
+     it this way as task `Dotablaze Clip Overlay Server` on port 7474 (no time
+     limit, restarts up to 5 times a minute apart), so the OBS URLs below
+     work as written. Do not also enable Streamer.bot's mapping on 7474.
+4. OBS, Main collection. Make **one** shoutout source and reuse it:
+   - Add > Browser, name `Clip Shoutout`, URL
+     `http://127.0.0.1:7474/clipso/index.html` (add `?pos=tl` etc. to move it),
+     Width 1920, Height 1080, **Control audio via OBS on**, Shutdown source when
+     not visible **off**, Refresh browser when scene becomes active **off**,
+     Custom CSS left at the default.
+   - Add it to every scene where a raid or `!so` can land (gameplay scenes, Just
+     Chatting, BRB) with Add > Browser > **Add Existing** > `Clip Shoutout`.
+     Keep it at the top of each scene's source list and not transformed or
+     cropped, at 0,0 and full canvas.
+   - Advanced Audio Properties: set its level to sit under game audio; monitor
+     off.
+5. OBS, BRB scene (V1):
+   - Add > Browser, name `BRB Clip Reel`, URL
+     `http://127.0.0.1:7474/clipso/index.html?mode=reel&channel=dotablaze`,
+     1920x1080, **Control audio via OBS on**, **Refresh browser when scene
+     becomes active on** (fresh clip list on every BRB, and it recovers if
+     Streamer.bot started after OBS). Place at 0,0 directly above the BRB
+     background and below `Clip Shoutout`.
+   - The reel draws its own navy frame, `HIGHLIGHTS` tag and title over the
+     background's frame. With no clips it stays transparent, so the background's
+     placeholder shows.
+6. Start order: Streamer.bot before OBS. If OBS came up first the shoutout
+   source shows nothing until it is refreshed (source > Properties > Refresh
+   cache of current page); the page itself reconnects after any later
+   Streamer.bot restart.
+
+## Test on the rig (not live)
+
+1. Add `&debug=1` to both URLs for the test.
+2. In Twitch chat as a mod (the broadcaster account bypasses Streamer.bot
+   permissions but the C# allows it too): `!so <a friend's channel>`.
+   Expect the chat line, the card sliding in, the clip playing **with sound**,
+   the chip showing `embed visible=true`, then the card leaving after the
+   clip's length + 1 s. The official `/shoutout` is rejected while offline; the
+   Streamer.bot log shows `[ClipShoutout] official shoutout ... not accepted`.
+3. `!so` from a non-mod account: nothing happens.
+4. `!stop` while a clip plays: it hides at once and any queued shoutouts are dropped.
+5. Raid: a real test raid from an alt account (or Streamer.bot's own trigger
+   test if the Raid trigger's right-click menu offers one). The card reads
+   `Raid! N incoming` and the chat line thanks the raider.
+6. BRB: switch to BRB. The reel shows a clip within a few seconds, title beside
+   the tag, and moves on after each clip. A `!so` during BRB pauses the reel and
+   it resumes afterwards.
+7. Render each state with obs-websocket for the ticket, then drop `&debug=1`.
+
+Off the rig: `python3 tools/fake_streamerbot.py`, open
+`http://127.0.0.1:7474/clipso/index.html?debug=1`, and fire events with
+`curl '127.0.0.1:7474/_test/so?login=x'` (also `raid`, `noclip`, `stop`).
+
+## Did it fire?
+
+On the rig:
+`powershell -File <INSTALL_DIR>\rig\shoutout-history.ps1 -StreamerBotDir <STREAMERBOT_DIR>`.
+Each run logs `triggered by command|raid` and then `sent to overlay`. No line after a raid means
+the raid never reached the action; `triggered` without `sent` means it failed in between. This does
+not prove the clip played in OBS: watch the source, or check the recording. The OBS sources must be
+in the scene collection that is actually live.
+
+## Rollback
+
+1. OBS: delete the `Clip Shoutout` and `BRB Clip Reel` sources, or close OBS
+   and restore `Main.json.pre-clipso`.
+2. Streamer.bot: disable or delete the three actions and two commands, turn the
+   HTTP Server's Auto Start off and remove the `clipso` mapping, or restore the
+   `data/` copy with Streamer.bot closed.
+3. The static server also serves the `stream-podium` overlay and its fonts. Leave it and the
+   overlay folder in place while the podium is installed. Otherwise, if the static server was used, stop and delete its scheduled task, and end the `powershell.exe` running `serve-overlay.ps1` (stopping the task leaves it running).
+   Nothing else on the rig or the Twitch account is changed.
+
+## Still unproven
+
+- A real `!so` from a mod, on stream, with the clip playing with sound.
+- A real raid.
+- Twitch's mature-content gate inside OBS (see Known risks).
+- The C# log lines behind `shoutout-history.ps1` had not been compiled in Streamer.bot when last
+  checked (2026-12-07).
+
+## Known risks
+
+- **Mature-content gate.** Twitch embeds of content with a content
+  classification label (GTA V is a Mature-rated game) may show a click-through
+  warning that cannot be clicked in OBS. Not testable offline. Check during the
+  rig test with a real GTA clip. If it appears: for the BRB reel, switch to
+  native MP4 of our own clips via `CPH.TwitchGetClipDownloadUrls(clipId)`
+  (allowed for the broadcaster's own clips; its return type `ClipDownloadData`
+  is not documented yet, so inspect it first); for other channels there is no
+  official non-embed path, and the card still shows.
+- **Visibility enforcement in OBS.** The embed's visibility check uses
+  IntersectionObserver v2 inside OBS's off-screen CEF. The debug chip shows the
+  same check from the page side; if it reads `false` in OBS, autoplay will be
+  blocked. A hidden source (scene not on program) also fails the check, which
+  is why the shoutout source should be in every scene.
+- **Twitch rule 1.1** says embedding domains must use SSL. The CSP header
+  explicitly allows `http://127.0.0.1:*`, but Twitch can change either at any time.
+- **Streamer.bot HTTP folder mapping** is a 1.0 feature whose docs page is still
+  marked work-in-progress; the URL shape is verified at install step 3.
+- The C# has been compiled offline against stubs of the documented signatures,
+  not inside Streamer.bot.
