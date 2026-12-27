@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// limiter enforces one global and one per-viewer cooldown. State is in memory,
-// which is correct only while a single replica runs.
+// limiter enforces one channel-wide and one per-viewer cooldown. State is in
+// memory, which is correct only while a single replica runs.
 type limiter struct {
 	mu         sync.Mutex
 	now        func() time.Time
@@ -20,27 +20,25 @@ func newLimiter(global, perUser time.Duration) *limiter {
 	return &limiter{now: time.Now, global: global, perUser: perUser, lastUser: map[string]time.Time{}}
 }
 
-// allow reports whether user may clip now. On refusal it returns the wait.
+// allow reports whether user may clip now, and starts both cooldowns if so.
 // A refused call never extends a cooldown.
-func (l *limiter) allow(user string) (bool, time.Duration) {
+func (l *limiter) allow(user string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	if wait := l.global - now.Sub(l.lastGlobal); wait > 0 {
-		return false, wait
+	if now.Sub(l.lastGlobal) < l.global {
+		return false
 	}
-	if last, ok := l.lastUser[user]; ok {
-		if wait := l.perUser - now.Sub(last); wait > 0 {
-			return false, wait
-		}
+	if last, ok := l.lastUser[user]; ok && now.Sub(last) < l.perUser {
+		return false
 	}
 	l.lastGlobal = now
 	l.lastUser[user] = now
 	l.prune(now)
-	return true, 0
+	return true
 }
 
-// prune bounds memory: viewer names are attacker-influenced input.
+// prune bounds memory: the set of viewers is attacker-influenced.
 func (l *limiter) prune(now time.Time) {
 	if len(l.lastUser) < 1024 {
 		return

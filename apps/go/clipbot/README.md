@@ -1,40 +1,66 @@
 # Clipbot
 
-Go service behind a chat `!clip` command. A chat bot calls `GET /clip`; the service creates a Twitch clip of the live
-stream with a `clips:edit` token and replies with the clip link as plain text.
+Go service behind a Twitch chat `!clip` command. It runs as its own Twitch account, reads the channel's chat over an
+EventSub WebSocket, creates a clip of the live stream and replies in chat with the link. It only makes outgoing
+connections, and has no public address.
 
 ## Configuration
 
-| Env                     | Purpose                                                          |
-|-------------------------|------------------------------------------------------------------|
-| `CLIP_KEY`              | Shared secret the chat bot passes as `?key=`                     |
-| `TWITCH_CLIENT_ID`      | Twitch application client ID                                     |
-| `TWITCH_CLIENT_SECRET`  | Twitch application client secret (confidential app)              |
-| `TWITCH_REFRESH_TOKEN`  | Broadcaster refresh token granted `clips:edit` only              |
-| `TWITCH_BROADCASTER_ID` | Numeric Twitch user ID of the channel to clip                    |
-| `PORT`                  | Listen port, default `8080`                                      |
+| Env                     | Purpose                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `CLIP_COMMAND`          | Required, no default: `!` plus letters or digits, such as `!clip`              |
+| `CLIP_ALLOW`            | Required: `everyone` or `broadcaster` (the channel owner), who may make a clip |
+| `TWITCH_CLIENT_ID`      | Twitch application client ID                                                   |
+| `TWITCH_CLIENT_SECRET`  | Twitch application client secret (confidential app)                            |
+| `TWITCH_REFRESH_TOKEN`  | The bot account's refresh token with exactly the scopes below                  |
+| `TWITCH_BROADCASTER_ID` | Numeric Twitch user ID of the channel to read and clip                         |
+| `TWITCH_BOT_ID`         | Numeric Twitch user ID of the bot account; must differ from the channel's      |
+| `PORT`                  | Probe port, default `8080`                                                     |
+
+Two instances on one channel must use different commands, or both answer.
+
+## Authorization
+
+The bot account authorizes the application, not the channel owner. It needs exactly `clips:edit user:read:chat
+user:write:chat`. The service checks the scopes, and that the token belongs to `TWITCH_BOT_ID`, when it connects and every
+hour after. Otherwise it stays not ready and retries every 5 minutes. It never revokes a token.
+
+The chat scopes are not limited to one channel by Twitch; this service reads and writes only the configured one. The
+account should be a VIP or moderator of the channel (see Behavior), must not be banned from it, and the channel's clip
+settings must allow it to clip.
 
 ## Behavior
 
-- `GET /clip?key=<CLIP_KEY>&user=<viewer>`: 10s global and 30s per-viewer cooldown (in memory, so run one replica).
-  Invalid viewer names are replaced with `anonymous` before they reach chat. Replies are always `200` text except a bad
-  key (`401`).
-- `GET /liveness`, `GET /readiness`, and `main healthcheck` for the container.
-- The service waits up to 12s for Twitch to finish processing so the link works when posted.
+- A command is a message whose first word equals `CLIP_COMMAND`, ignoring case. A `!clip` typed as a reply to another
+  message starts with `@name` and does not count.
+- The bot account's own messages are ignored.
+- One clip per 30s for the channel and one per 60s per viewer, silent in between. An offline or failed attempt uses the
+  cooldown too.
+- `!clip off` and `!clip on` (with the configured command) work for the channel owner and moderators, at any time. Only
+  those two words alone count: `!clip off the wall play` asks for a clip. Only a change is confirmed. Off is held in
+  memory, so a restart turns clipping on again.
+- It sends nothing until a command arrives. Each instance keeps its replies at least 2s apart and at most 4 per 30s, and
+  skips a reply over that.
+- Twitch allows a normal account one message per second in a channel and 20 per 30s, counted across every app and
+  instance using the account, and ignores it for an hour past that. The limiter is per instance and cannot see the others,
+  so make the bot account a VIP or moderator of the channel: Twitch exempts those from the hour-long ignore.
+- Ignored: messages older than 30s, repeats, and commands typed in another channel during a shared chat. Replies sent
+  during a shared chat show in every channel in it.
+- Replies are fixed sentences plus the viewer's login and the clip link. Chat text is never logged or repeated.
+- A lost connection is reconnected with increasing delays. Twitch does not replay what was typed meanwhile.
+- State is in memory, so run one replica and stop the old one before starting a new one.
+- If Twitch replaces the refresh token, the new one is used until restart and a warning is logged. The stored one may then
+  no longer work, here or in another instance sharing it, and needs a new authorization.
+
+## Probes
+
+`GET /liveness` is always `200` while the process runs. `GET /readiness` is `200` only while subscribed to chat.
+`main healthcheck` checks liveness for the container.
 
 ## Seeding secrets
 
-Run `tools/seed-vault.sh` in your own terminal, not through an agent, on the machine whose browser approves the app (it
-catches the redirect on `localhost:3000`; over SSH, connect with `-L 3000:localhost:3000`). It authorizes `clips:edit`,
-checks the granted scope and that the broadcaster's own account clicked Authorize, and writes all five values to
-`kv/dotablaze-tech-clipbot`. A rerun keeps the clip key and stops if Vault cannot be read. The Twitch app must be confidential, with
-`http://localhost:3000/callback` as a redirect URL.
-
-## Chat bot setup (StreamElements)
-
-Custom command `!clip`, response: `${customapi.https://<host>/clip?key=<CLIP_KEY>&user=${user}}`.
-
-The key sits in the URL, so treat gateway access logs as sensitive and rotate it if they leak.
+See [`tools/bot-secrets`](../../../tools/bot-secrets/README.md): it has the bot account authorize the scopes above and stores
+the values as Kubernetes Secrets.
 
 ## Commands
 

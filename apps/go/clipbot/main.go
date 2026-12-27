@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,61 +13,54 @@ import (
 	"time"
 )
 
-// StreamElements aborts customapi calls after 15s; leave headroom for the reply.
-const clipBudget = 12 * time.Second
+var (
+	commandName = regexp.MustCompile(`^![A-Za-z0-9]+$`)
+	userID      = regexp.MustCompile(`^[1-9][0-9]*$`)
+)
 
-var viewerName = regexp.MustCompile(`^[A-Za-z0-9_]{1,25}$`)
-
-type clipMaker interface {
-	createClip(ctx context.Context) (string, error)
+type settings struct {
+	command         string
+	broadcasterOnly bool
+	broadcaster     string // the channel, and its owner
+	botID           string // the account that reads, clips and replies
 }
 
-type server struct {
-	key     string
-	clips   clipMaker
-	limiter *limiter
-	log     *slog.Logger
-}
-
-// Replies are plain 200 text: chat bots print the body whatever the status,
-// and a non-2xx makes some of them show their own generic error instead.
-func (s *server) clip(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("key")), []byte(s.key)) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
+// loadSettings has no defaults: two deployments sharing one channel must never
+// answer the same command because one of them was left unset.
+func loadSettings(getenv func(string) string) (settings, error) {
+	cfg := settings{command: getenv("CLIP_COMMAND")}
+	if !commandName.MatchString(cfg.command) {
+		return settings{}, errors.New("CLIP_COMMAND must be ! followed by letters or digits")
 	}
-	user := r.URL.Query().Get("user")
-	if !viewerName.MatchString(user) {
-		user = "anonymous"
-	}
-	if ok, wait := s.limiter.allow(user); !ok {
-		fmt.Fprintf(w, "Clip on cooldown, try again in %ds.", int(wait.Seconds())+1)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), clipBudget)
-	defer cancel()
-	link, err := s.clips.createClip(ctx)
-	switch {
-	case err == nil:
-		s.log.Info("clip created", "user", user, "link", link)
-		fmt.Fprintf(w, "Clip by %s: %s", user, link)
-	case errors.Is(err, errOffline):
-		fmt.Fprint(w, "Can't clip: the stream is offline.")
-	case errors.Is(err, errClipsBlocked):
-		fmt.Fprint(w, "Can't clip: clipping is disabled for this channel.")
+	switch getenv("CLIP_ALLOW") {
+	case "everyone":
+	case "broadcaster":
+		cfg.broadcasterOnly = true
 	default:
-		s.log.Error("clip failed", "user", user, "error", err)
-		fmt.Fprint(w, "Clip failed, try again in a moment.")
+		return settings{}, errors.New("CLIP_ALLOW must be everyone or broadcaster")
 	}
+	cfg.broadcaster, cfg.botID = getenv("TWITCH_BROADCASTER_ID"), getenv("TWITCH_BOT_ID")
+	if !userID.MatchString(cfg.broadcaster) || !userID.MatchString(cfg.botID) {
+		return settings{}, errors.New("TWITCH_BROADCASTER_ID and TWITCH_BOT_ID must be numeric user ids")
+	}
+	if cfg.broadcaster == cfg.botID {
+		return settings{}, errors.New("TWITCH_BOT_ID must be a different account from TWITCH_BROADCASTER_ID")
+	}
+	return cfg, nil
 }
 
-func (s *server) routes() http.Handler {
+// routes serve the probes only. Liveness ignores the chat connection, so a
+// pod that is reconnecting is not restarted.
+func routes(ready func() bool) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /clip", s.clip)
-	ok := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }
-	mux.HandleFunc("GET /liveness", ok)
-	mux.HandleFunc("GET /readiness", ok)
+	mux.HandleFunc("GET /liveness", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
+	mux.HandleFunc("GET /readiness", func(w http.ResponseWriter, _ *http.Request) {
+		if !ready() {
+			http.Error(w, "not reading chat", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, "ok")
+	})
 	return mux
 }
 
@@ -96,27 +88,35 @@ func main() {
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	s := &server{
-		key:     must("CLIP_KEY"),
-		clips:   newTwitchClient(must("TWITCH_CLIENT_ID"), must("TWITCH_CLIENT_SECRET"), must("TWITCH_REFRESH_TOKEN"), must("TWITCH_BROADCASTER_ID")),
-		limiter: newLimiter(10*time.Second, 30*time.Second),
-		log:     log,
+	cfg, err := loadSettings(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	twitch := newTwitchClient(must("TWITCH_CLIENT_ID"), must("TWITCH_CLIENT_SECRET"), must("TWITCH_REFRESH_TOKEN"), cfg.broadcaster, cfg.botID, log)
+	chat := &listener{
+		url:    eventSubURL,
+		twitch: twitch,
+		onChat: newBot(cfg, twitch, log).handle,
+		timing: defaultTiming,
+		log:    log,
 	}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           s.routes(),
+		Handler:           routes(chat.ready.Load),
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      clipBudget + 3*time.Second,
+		WriteTimeout:      5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go chat.run(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("clipbot listening", "port", port)
+	log.Info("clipbot started", "port", port, "command", cfg.command, "broadcaster_only", cfg.broadcasterOnly)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("server stopped", "error", err)
 		os.Exit(1)
