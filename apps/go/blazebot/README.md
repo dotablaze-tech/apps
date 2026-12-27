@@ -401,10 +401,9 @@ The store tests of the feature modules write rows to the shared tables, so they 
 
 ## Seeding secrets
 
-Run [`tools/seed-vault.sh`](tools/seed-vault.sh) in your own terminal, not through an agent. It checks the Discord token
-and Twitch credentials, writes `discord_bot_token`, `twitch_client_id` and `twitch_client_secret` to
-`kv/dotablaze-tech-blazebot`, and prints the invite URL. `TWITCH_CLIENT_ID=<id>` presets the client ID on a first run,
-`SKIP_TWITCH=1` leaves Twitch alone and `TEST_GUILD_ID=<id>` locks the invite to one server.
+For now the Twitch keys, and production's Discord token, go into Kubernetes Secrets instead of Vault, together with
+clipbot's: see [`tools/bot-secrets`](../../../tools/bot-secrets/README.md). The test bot's Discord token stays in Vault
+(`kv/dotablaze-tech-blazebot`).
 
 ## Commands
 
