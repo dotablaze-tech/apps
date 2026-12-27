@@ -1,4 +1,4 @@
-//go:build e2e
+//go:build e2e && linux
 
 // Package e2e runs the built bot, unchanged, against stand-ins for Twitch. The
 // bot reaches them through HTTPS_PROXY with a throwaway certificate authority,
@@ -37,12 +37,29 @@ const (
 	clientID     = "e2e-client-id"
 	clientSecret = "e2e-client-secret-value"
 	refreshToken = "e2e-refresh-token-value"
-	broadcaster  = "38316195"
-	botID        = "1536971170"
+	broadcaster  = "1000001"
+	botID        = "1000002"
 	command      = "!clip"
 )
 
 var binary string
+
+// child makes a process die with the test run, however that ends.
+func child(c *exec.Cmd) *exec.Cmd {
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	return c
+}
+
+func unusedPort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	return port
+}
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "clipbot-e2e")
@@ -53,6 +70,7 @@ func TestMain(m *testing.M) {
 	if binary == "" {
 		binary = filepath.Join(dir, "clipbot")
 		build := exec.Command("go", "build", "-o", binary, "..")
+		child(build)
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if out, err := build.CombinedOutput(); err != nil {
 			panic(string(out))
@@ -83,6 +101,7 @@ type world struct {
 	mu         sync.Mutex
 	out        bytes.Buffer
 	strangers  []string // hosts the bot had no business calling
+	secrets    []string // handed out besides the made-up ones below
 	refresh    string   // the refresh token that works now
 	access     string
 	issued     int
@@ -415,10 +434,8 @@ func (w *world) Write(p []byte) (int, error) {
 
 func (w *world) start(extra ...string) *world {
 	w.t.Helper()
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
-	_, w.probe, _ = net.SplitHostPort(l.Addr().String())
-	l.Close()
-	w.process = exec.Command(binary)
+	w.probe = unusedPort(w.t)
+	w.process = child(exec.Command(binary))
 	w.process.Env = w.env(extra...)
 	w.process.Stdout, w.process.Stderr = w, w
 	if err := w.process.Start(); err != nil {
@@ -451,7 +468,7 @@ func (w *world) finish() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	log := w.out.String()
-	for _, secret := range []string{clientSecret, refreshToken, "e2e-access-token", "rotated-refresh"} {
+	for _, secret := range append(w.secrets, clientSecret, refreshToken, "e2e-access-token", "rotated-refresh") {
 		if strings.Contains(log, secret) {
 			w.t.Errorf("the log holds %q", secret)
 		}
