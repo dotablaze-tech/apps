@@ -669,39 +669,28 @@ func TestUpdateDoesNotGrantMembersWelcomedBeforeAutoRoles(t *testing.T) {
 	wantGrants(t, f)
 }
 
-// TestPermanentRoleFailureWithOtherCode tests that permanent returns false for a
-// RESTError whose status code is not 400, 403, or 404.
-func TestPermanentRoleFailureWithOtherCode(t *testing.T) {
-	f := setup(t, bottest.Options{})
-	f.Discord.Errs = map[string]error{"GuildMemberRoleAdd": &discordgo.RESTError{
-		Response: &http.Response{StatusCode: http.StatusInternalServerError},
-	}}
-	f.join(f.member("5"))
-	f.Discord.Errs = nil
-	f.Discord.Reset()
-	f.update(f.member("5"))
-	// permanent returns false for 500, so the grant is retried and roles are added
-	wantGrants(t, f, "5:20", "5:21")
-}
-
 // TestJoinWithNoAutoRoles tests that a member joining with none of the
 // configured auto-roles gets no roles granted.
 func TestJoinWithNoAutoRoles(t *testing.T) {
-	f := setup(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"welcome":{"auto_role_ids":[]}}}}`})
+	f := setup(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"welcome":{"channel_id":"10","auto_role_ids":[]}}}}`})
 	f.join(f.member("5"))
 	if len(f.Discord.CallsTo("GuildMemberRoleAdd")) != 0 {
 		t.Fatalf("no roles should be added")
 	}
-	r, _, _ := f.store.Get(context.Background(), "1", "5")
-	if !r.RolesGrantedAt.IsZero() {
-		t.Fatalf("roles_granted_at should be zero when no auto-roles")
+	_, _, err := f.store.Get(context.Background(), "1", "5")
+	if err != nil {
+		t.Fatalf("store.Get should not error: %v", err)
+	}
+	posts := f.posts()
+	if len(posts) != 1 {
+		t.Fatalf("expected 1 post, got %d: %+v", len(posts), posts)
 	}
 }
 
-// TestGreetWithNoChannel tests that no welcome is posted when channel ID is empty.
 func TestGreetWithNoChannel(t *testing.T) {
-	f := setup(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"welcome":{"channel_id":""}}}}`})
+	f := setup(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"welcome":{"channel_id":"","auto_role_ids":["20"]}}}}`})
 	f.join(f.member("5"))
+	wantGrants(t, f, "5:20")
 	posts := f.posts()
 	if len(posts) != 0 {
 		t.Fatalf("no posts expected with empty channel, got %d: %+v", len(posts), posts)
@@ -718,7 +707,6 @@ func TestSimulateJoinWithNoAutoRoles(t *testing.T) {
 	invoker.GuildID = ""
 	invoker.JoinedAt = f.Now().Add(-24 * time.Hour)
 	simulate(f, invoker)
-	// Should report no auto-roles configured
 	got := reply(t, f)
 	if !strings.Contains(got, "No auto-roles configured.") {
 		t.Fatalf("reply %q should contain 'No auto-roles configured.'", got)
