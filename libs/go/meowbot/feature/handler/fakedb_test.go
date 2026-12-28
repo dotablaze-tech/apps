@@ -41,6 +41,7 @@ type fakeDB struct {
 	mu             sync.Mutex
 	streaks        map[string]streakRow
 	failStreakRead bool
+	failStreakSave bool
 	jitter         bool
 }
 
@@ -65,6 +66,18 @@ func (f *fakeDB) setFailStreakRead(fail bool) {
 	f.failStreakRead = fail
 }
 
+func (f *fakeDB) setFailStreakSave(fail bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failStreakSave = fail
+}
+
+func (f *fakeDB) savesFail() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failStreakSave
+}
+
 type fakeConn struct{ f *fakeDB }
 
 func (fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not supported") }
@@ -73,6 +86,9 @@ func (fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("n
 
 func (c fakeConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if strings.Contains(query, "INSERT INTO guild_streaks") {
+		if c.f.savesFail() {
+			return nil, errors.New("connection refused")
+		}
 		if c.f.jitter {
 			time.Sleep(time.Duration(rand.Intn(2000)) * time.Microsecond)
 		}
