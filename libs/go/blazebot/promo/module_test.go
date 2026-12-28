@@ -419,3 +419,70 @@ func TestCommandWhereThePromoIsOff(t *testing.T) {
 		t.Fatalf("answer %q", got)
 	}
 }
+
+// TestMemberNotInCacheTestsFetchFromDiscord tests that when a member is not
+// in the state cache, the module fetches it from Discord.
+func TestMemberNotInCacheTestsFetchFromDiscord(t *testing.T) {
+	f := setup(t, enabled)
+	f.Send(&discordgo.GuildCreate{Guild: &discordgo.Guild{ID: guild}})
+	// Member not in cache; the presence event will trigger a cache fetch.
+	f.Discord.AddMember(&discordgo.Member{GuildID: guild, User: &discordgo.User{ID: user, Username: "ada"}})
+	f.live()
+	if got := f.post().Content; !strings.Contains(got, "ada is now live") {
+		t.Fatalf("content %q", got)
+	}
+}
+
+// TestPostWithXPError tests that a failure reading XP prevents posting.
+func TestPostWithXPError(t *testing.T) {
+	f := ready(t)
+	f.xp.err = errors.New("database down")
+	f.live()
+	f.wantPosts(0)
+
+	f = ready(t)
+	f.store.err = errors.New("database down")
+	f.live()
+	f.wantPosts(0)
+}
+
+// TestStreamingWithClipURL tests that Twitch clip URLs do not count as streaming.
+func TestStreamingWithClipURL(t *testing.T) {
+	for url, want := range map[string]int{
+		"https://twitch.tv/Ada_1/clip/x":   0,
+		"https://www.twitch.tv/ada/clip/x": 0,
+	} {
+		t.Run(url, func(t *testing.T) {
+			f := ready(t)
+			f.Send(presence(user, url))
+			f.wantPosts(want)
+		})
+	}
+}
+
+// TestCooldownAfterSuccessfulPost tests that a successful post advances the cooldown
+// and a subsequent stream within cooldown is not posted.
+func TestCooldownAfterSuccessfulPost(t *testing.T) {
+	f := ready(t)
+	f.live()
+	f.wantPosts(1)
+
+	f.offline()
+	f.Advance(6*time.Hour - time.Second)
+	f.live()
+	f.wantPosts(1) // still in cooldown
+
+	f.offline()
+	f.Advance(time.Hour)
+	f.live()
+	f.wantPosts(2) // cooldown expired
+}
+
+// TestCommandOffWhenNotConfigured tests that /promo off reports off when promo
+// is not configured for the guild.
+func TestCommandOffWhenNotConfigured(t *testing.T) {
+	f := ready(t)
+	if got := f.command("2", "off"); got != "Stream sharing is off in this server." {
+		t.Fatalf("answer %q", got)
+	}
+}
