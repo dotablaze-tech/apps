@@ -88,6 +88,67 @@ test('unknown places, users without a name and unknown types are ignored', () =>
   assert.equal(reduce(before, { kind: 'dz.clip', type: 'reset' }), before);
 });
 
+test('reduce ignores payloads without kind === KIND', () => {
+  const before = emptyState();
+  const result = reduce(before, { type: 'claim', place: 1, podium: [] });
+  assert.equal(result, before);
+  const result2 = reduce(before, {
+    kind: 'other-kind',
+    type: 'claim',
+    place: 1,
+    podium: [],
+  });
+  assert.equal(result2, before);
+});
+
+test('reduce with repeated places (last one wins)', () => {
+  const s = reduce(
+    emptyState(),
+    claim(1, [
+      { place: 1, user: { login: 'first', display: 'First' } },
+      { place: 1, user: { login: 'second', display: 'Second' } },
+    ]),
+  );
+  assert.equal(s[1].login, 'second');
+  assert.equal(s[1].display, 'Second');
+});
+
+test('a claim with an empty podium clears the state', () => {
+  const s = reduce(
+    {
+      1: { login: 'ana', display: 'Ana', avatar: 'https://x/a.png' },
+      2: null,
+      3: null,
+    },
+    claim(1, []),
+  );
+  assert.equal(isEmpty(s), true);
+});
+
+test('rows with mixed taken and open places', () => {
+  const s = reduce(emptyState(), claim(3, [{ place: 3, user: ana }]));
+  const r = rows(s);
+  assert.equal(r[0].user, null);
+  assert.equal(r[1].user, null);
+  assert.equal(r[2].user.display, 'Ana');
+});
+
+test('reduce filters out users with blank display', () => {
+  const s = reduce(
+    emptyState(),
+    claim(1, [{ place: 1, user: { display: '  ' } }]),
+  );
+  assert.equal(isEmpty(s), true);
+});
+
+test('reduce sets avatar to empty string for non-string avatar', () => {
+  const s = reduce(
+    emptyState(),
+    claim(1, [{ place: 1, user: { display: 'Ana', avatar: 5 } }]),
+  );
+  assert.equal(s[1].avatar, '');
+});
+
 test('rows lists 1st, 2nd and 3rd in order with open places as null', () => {
   const r = rows(reduce(emptyState(), claim(1, [{ place: 1, user: ana }])));
   assert.deepEqual(
@@ -96,4 +157,14 @@ test('rows lists 1st, 2nd and 3rd in order with open places as null', () => {
   );
   assert.equal(r[0].user.display, 'Ana');
   assert.equal(r[1].user, null);
+});
+
+test('rows shows XSS name as text character for character', () => {
+  const xss = '<img src=x onerror=alert(1)>';
+  const s = reduce(
+    emptyState(),
+    claim(1, [{ place: 1, user: { display: xss } }]),
+  );
+  const r = rows(s);
+  assert.equal(r[0].user.display, xss);
 });
