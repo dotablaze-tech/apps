@@ -334,6 +334,7 @@
       // Asked again while connecting, OBS starts the same output a second time
       // and both attempts fail. So an announced start is waited for instead.
       if (pending?.announced) {
+        pending.waited = true;
         return [];
       }
       pending = { at: now, announced: false };
@@ -447,7 +448,12 @@
         if (stopMain) {
           return ['stopping', 'still connecting; stopped once it connects'];
         }
-        return ['starting', ''];
+        return [
+          'starting',
+          pending.waited
+            ? 'OBS was already connecting, so it was not asked again'
+            : '',
+        ];
       }
       if (row.askedAt !== null || (starting && row !== main && !row.failed)) {
         return ['starting', ''];
