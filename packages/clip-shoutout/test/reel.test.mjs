@@ -94,3 +94,61 @@ test('stop ends the pause, since the shoutout it was for is gone', async () => {
   await page.advance(800);
   assert.notEqual(page.iframe(page.reel), null);
 });
+
+const assertEmpty = (page, when) => {
+  assert.equal(page.iframe(page.reel), null, `no player ${when}`);
+  assert.equal(page.hidden(page.reel), true, `panel hidden ${when}`);
+};
+
+async function assertEmptyAt(page, seconds) {
+  let at = 0;
+  for (const s of seconds) {
+    await page.advance((s - at) * 1000);
+    at = s;
+    assertEmpty(page, `${s}s into the shoutout`);
+  }
+}
+
+// The panel is still up during a refetch, so there is no slide-in to catch a late shoutout.
+test('does not start a clip over a shoutout that arrives during a refetch', async () => {
+  const page = await ready();
+  await answerReel(page, [clip('a')]);
+  await turn(page);
+  const actions = page.socket().sent.filter((m) => m.request === 'DoAction');
+  assert.equal(actions.length, 2, 'the refetch is still unanswered');
+  await page.broadcast(shoutout('friend'));
+  await answerReel(page, clips);
+  assertEmpty(page, 'once the refetch is answered');
+  await page.advance(800);
+  assertEmpty(page, 'after a slide');
+});
+
+test('stays empty while a shoutout plays', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await page.advance(800);
+  page.iframe(page.reel).fire('load');
+  await page.broadcast(shoutout('friend', { clip: clip('long', 30) }));
+  await assertEmptyAt(page, [10, 20, 30]);
+});
+
+test('stays empty while back-to-back shoutouts play', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await page.advance(800);
+  page.iframe(page.reel).fire('load');
+  await page.broadcast(shoutout('first'));
+  await page.broadcast(shoutout('second'));
+  await assertEmptyAt(page, [10, 20, 30]);
+});
+
+test('removes a clip that is still loading when a shoutout arrives', async () => {
+  const page = await ready();
+  await answerReel(page, clips);
+  await page.advance(800);
+  assert.notEqual(page.iframe(page.reel), null);
+  await page.broadcast(shoutout('friend'));
+  assertEmpty(page, 'as soon as the shoutout arrives');
+  await page.advance(4000);
+  assertEmpty(page, 'after the load grace period');
+});
