@@ -32,6 +32,10 @@ export function createObs({ password = 'stand-in-password' } = {}) {
     local: [], // outputs that stream to nobody, such as a recording
     stoppedLocal: [],
     deaf: new Set(), // platforms whose output ignores every stop
+    slow: new Set(), // platforms that stop only when the test says
+    stopping: new Set(), // of those, the ones told to stop and not done
+    stopRequests: [], // platforms named in StopOutput, in order
+    overlapped: false, // a second was told to stop before the first was done
     connections: [], // the address of every connection attempt
     frozen: false,
     log: [],
@@ -90,6 +94,12 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       obs.outputs.delete(label);
       stopped(label);
     }
+  };
+
+  obs.finishOutputStop = (name) => {
+    obs.stopping.delete(name);
+    obs.outputs.delete(name);
+    stopped(name);
   };
 
   obs.finishStop = () => {
@@ -200,8 +210,13 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       }
       const name = outputName.slice(PREFIX.length);
       const out = obs.outputs.get(name);
+      obs.stopRequests.push(name);
       if (!out) return fail(600);
       if (out.state === 'connecting') return fail(501);
+      if ([...obs.stopping].some((other) => other !== name)) {
+        obs.overlapped = true;
+      }
+      if (obs.slow.has(name)) return void obs.stopping.add(name);
       if (obs.deaf.has(name)) return;
       if (['waiting', 'connecting'].includes(obs.main.state)) obs.wedged = true;
       obs.outputs.delete(name);
@@ -293,7 +308,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
 // A panel wired to the stand-in, with a clock the test moves by hand.
 export function openPanel(
   obs,
-  { password = 'stand-in-password', graceMs, pollMs = 1, port } = {},
+  { password = 'stand-in-password', graceMs, pollMs = 1, port, followMs } = {},
 ) {
   let clock = 1_000_000;
   const panel = createPanel({
@@ -309,6 +324,7 @@ export function openPanel(
     port,
     Socket: obs.Socket,
     pollMs,
+    followMs,
     timeoutMs: 40,
     now: () => clock,
   });
