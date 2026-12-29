@@ -39,6 +39,7 @@ func TestTopTier(t *testing.T) {
 
 func TestTierChanges(t *testing.T) {
 	shared := []tier{{Level: 5, RoleID: "a"}, {Level: 10, RoleID: "b"}, {Level: 20, RoleID: "a"}}
+	sharedLow := []tier{{Level: 5, RoleID: "a"}, {Level: 10, RoleID: "a"}, {Level: 20, RoleID: "b"}}
 	for _, c := range []struct {
 		name       string
 		tiers      []tier
@@ -65,6 +66,8 @@ func TestTierChanges(t *testing.T) {
 		{"held tier above level removes reached tier", testTiers, false, 10, []string{"spark", "flame"}, nil, []string{"spark"}},
 		{"stacked keeps tier above level", testTiers, true, 10, []string{"flame"}, []string{"spark", "ember"}, nil},
 		{"lower shared role is not treated as higher", shared, false, 10, []string{"a"}, []string{"b"}, []string{"a"}},
+		{"stacked grants a shared role once", shared, true, 20, nil, []string{"a", "b"}, nil},
+		{"takes a role shared by two lower tiers once", sharedLow, false, 20, []string{"a"}, []string{"b"}, []string{"a"}},
 	} {
 		add, remove := tierChanges(c.tiers, c.stack, c.level, c.held)
 		if !slices.Equal(add, c.wantAdd) || !slices.Equal(remove, c.wantRemove) {
