@@ -43,6 +43,29 @@ type fakeDB struct {
 	failStreakRead bool
 	failStreakSave bool
 	jitter         bool
+	// stub answers statements ahead of the streak model; ok false falls
+	// through to it. A write ignores the rows.
+	stub  func(query string, args []driver.Value) (rows [][]driver.Value, ok bool, err error)
+	calls []dbCall
+}
+
+type dbCall struct {
+	query string
+	args  []driver.Value
+}
+
+func (f *fakeDB) stubbed(query string, named []driver.NamedValue) ([][]driver.Value, bool, error) {
+	args := make([]driver.Value, len(named))
+	for i, a := range named {
+		args[i] = a.Value
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, dbCall{strings.Join(strings.Fields(query), " "), args})
+	if f.stub == nil {
+		return nil, false, nil
+	}
+	return f.stub(query, args)
 }
 
 func (f *fakeDB) Connect(context.Context) (driver.Conn, error) { return fakeConn{f}, nil }
@@ -85,6 +108,9 @@ func (fakeConn) Close() error                        { return nil }
 func (fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("not supported") }
 
 func (c fakeConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if _, ok, err := c.f.stubbed(query, args); ok {
+		return driver.RowsAffected(1), err
+	}
 	if strings.Contains(query, "INSERT INTO guild_streaks") {
 		if c.f.savesFail() {
 			return nil, errors.New("connection refused")
@@ -103,6 +129,16 @@ func (c fakeConn) ExecContext(_ context.Context, query string, args []driver.Nam
 }
 
 func (c fakeConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if rows, ok, err := c.f.stubbed(query, args); ok {
+		if err != nil {
+			return nil, err
+		}
+		out := &fakeRows{rows: rows}
+		if len(rows) > 0 {
+			out.cols = make([]string, len(rows[0]))
+		}
+		return out, nil
+	}
 	switch {
 	case strings.Contains(query, "FROM guild_channels"):
 		return &fakeRows{cols: []string{"channel_id"}, rows: [][]driver.Value{{testChannel}}}, nil
