@@ -286,10 +286,14 @@
     function stopAll(now) {
       starting = alert = null;
       unconfirmed = false;
-      stopAllAt = now;
+      // Pressing again must not lengthen either wait.
+      stopAllAt ??= now;
       stopMain = true;
       expire(now);
-      if (pending && !pending.announced) pending.at = now;
+      if (pending && !pending.announced && !pending.cancelled) {
+        pending.at = now;
+        pending.cancelled = true;
+      }
       for (const row of [main, ...rows]) row.failed = null;
       for (const row of rows) {
         if (row.openAt !== null && !row.active) row.cancelled = true;
