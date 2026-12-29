@@ -18,6 +18,9 @@
   // plus the 30 s OBS allows each read while signing in to the server. A
   // platform cancelled while connecting is watched for just as long.
   const CONNECT_MS = 120000;
+  // After this long without contact, a Stop all not yet seen obeyed is dropped:
+  // it must not stop a stream started much later.
+  const FORGET_MS = 120000;
   const MAIN_NAMES = ['simple_stream', 'adv_stream', 'rtmp multitrack video'];
   const OUTPUT_PREFIX = {
     false: 'aitum_multi_output_',
@@ -74,6 +77,8 @@
     let others = [];
     let configured = null;
     let updatedAt = null;
+    let heardAt = null; // like updatedAt, but kept across a lost connection
+    let unconfirmed = false; // a Stop all was dropped without being seen done
     let starting = null; // Start all, waiting for Twitch before the others
     let pending = null; // a Twitch start with no outcome yet
     let stopMain = false; // a stop still to be applied to Twitch
@@ -108,6 +113,20 @@
       }
     }
 
+    function forgetStop() {
+      const all = [main, ...rows, ...others];
+      if (stopAllAt === null && !stopMain && !all.some((r) => r.cancelled)) {
+        return;
+      }
+      unconfirmed = true;
+      stopAllAt = null;
+      stopMain = false;
+      for (const row of all) {
+        row.cancelled = false;
+        row.openAt = row.stopAt = row.stopSentAt = null;
+      }
+    }
+
     const connecting = () => pending !== null && !pending.connected;
 
     const holdTwitch = (now) =>
@@ -117,7 +136,8 @@
 
     function update(snapshot, now) {
       const actions = [];
-      updatedAt = now;
+      if (heardAt !== null && now - heardAt > FORGET_MS) forgetStop();
+      updatedAt = heardAt = now;
       configured = snapshot.configured;
       expire(now);
 
@@ -235,12 +255,15 @@
       if (stopAllAt !== null && !stopMain && !main.active) {
         if (![...rows, ...others].some(waiting)) stopAllAt = null;
       }
+
+      const on = main.active || [...rows, ...others].some((r) => r.active);
+      if (!on && !pending) unconfirmed = false;
       return actions;
     }
 
     function startAll(now) {
       stopAllAt = alert = null;
-      stopMain = false;
+      stopMain = unconfirmed = false;
       for (const row of [main, ...rows]) {
         row.failed = row.openAt = null;
         row.cancelled = false;
@@ -262,6 +285,7 @@
 
     function stopAll(now) {
       starting = alert = null;
+      unconfirmed = false;
       stopAllAt = now;
       stopMain = true;
       expire(now);
@@ -409,6 +433,10 @@
             'Two outputs share a name, so the panel cannot control both. Check OBS.',
           );
         }
+      }
+
+      if (unconfirmed) {
+        warnings.push('Stop all was not confirmed. Check OBS.');
       }
 
       const busy = ['starting', 'live', 'reconnecting', 'stalled', 'stopping'];
