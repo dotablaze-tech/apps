@@ -321,6 +321,7 @@ export function openPanel(
     warnings: () => ui.view().warnings.join(' | '),
     startAll: () => client.run(panel.startAll(clock)),
     stopAll: () => client.run(panel.stopAll(clock)),
+    dismiss: () => panel.dismiss(),
     // Lets polls run while the clock moves, one second at a time.
     async pass(seconds = 1) {
       for (let i = 0; i < seconds; i++) {
