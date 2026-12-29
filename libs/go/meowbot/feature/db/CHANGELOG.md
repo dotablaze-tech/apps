@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.1](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-db-1.0.0...go-meowbot-feature-db-1.0.1) (2026-12-29)
+
+### Bug Fixes
+
+* **meowbot:** report row iteration errors in user queries ([0a63e83](https://github.com/dotablaze-tech/apps/commit/0a63e8313018e88568547fbfbd5625a0f3421a54))
+
 ## 1.0.0 (2026-10-19)
 
 ### Dependency Updates
