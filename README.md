@@ -16,7 +16,7 @@ infrastructure.
 - **libs/** – Go libraries: `libs/go/meowbot/` (`feature/api`, `feature/db`, `feature/handler`, `feature/state`,
   `util`) for `meowbot`, and the single module `libs/go/blazebot/` for `blazebot`.
 - **tools/** – Notes on release automation (see [tools/README.md](tools/README.md)).
-- **packages/** – npm workspace packages: `stream-overlays` (StreamElements feed widget) and `stream-podium` (channel-point podium).
+- **packages/** – npm workspace packages: `stream-overlays` (StreamElements feed widget), `stream-podium` (channel-point podium) and `multistream-panel` (one dock for Twitch, YouTube and Kick).
 
 ```
 .
