@@ -206,10 +206,21 @@ func TestStats(t *testing.T) {
 			scope: "global", rows: row(nil), args: []driver.Value{"ada"},
 			title: "📊 **Your Meows — Global Stats**", desc: counts + "N/A", color: blurple,
 		},
+		// The global query groups by user, so it has no row at all here.
+		"global without meows": {
+			scope: "global", args: []driver.Value{"ada"},
+			title: "📊 **Your Meows — Global Stats**", color: blurple,
+			desc: "📈 Total Meows: 0\n✅ Successful Meows: 0\n❌ Failed Meows: 0\n🔁 Highest Streak: 0\n🔥 Current Streak: 0\n⏱️ Last Meow: N/A",
+		},
 		"database down": {
 			dbErr: errors.New("connection refused"), args: []driver.Value{"g1", "ada"},
 			title: "❌ Failed to Fetch Stats", color: red,
-			desc: "Couldn't fetch your stats. You might not have any meows yet!",
+			desc: "Couldn't fetch your stats. Try again later.",
+		},
+		"global, database down": {
+			scope: "global", dbErr: errors.New("connection refused"), args: []driver.Value{"ada"},
+			title: "❌ Failed to Fetch Stats", color: red,
+			desc: "Couldn't fetch your stats. Try again later.",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
