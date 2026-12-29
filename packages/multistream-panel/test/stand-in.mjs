@@ -22,6 +22,9 @@ export function createObs({ password = 'stand-in-password' } = {}) {
     // Two ways OBS fails a start without ever saying "stopped":
     // 'setup-fail' (not even "starting") | 'start-fail' (only "starting")
     server: { Twitch: 'ok', YouTube: 'ok', Kick: 'ok' },
+    // An output was stopped while Twitch was connecting: that stream, once up,
+    // sends nothing and cannot be stopped until OBS restarts.
+    wedged: false,
     confirmStop: false,
     ignoreStopMain: false, // StopStream says yes and does nothing
     slowStop: false, // Twitch stays active after OBS announces it is stopping
@@ -51,10 +54,8 @@ export function createObs({ password = 'stand-in-password' } = {}) {
     });
 
   function connectMain() {
-    obs.main = {
-      state: obs.server.Twitch === 'silent' ? 'silent' : 'live',
-      bytes: 0,
-    };
+    const silent = obs.server.Twitch === 'silent' || obs.wedged;
+    obs.main = { state: silent ? 'silent' : 'live', bytes: 0 };
     stream('STARTED');
   }
 
@@ -98,7 +99,7 @@ export function createObs({ password = 'stand-in-password' } = {}) {
   obs.startFromObsButton = () => {
     obs.main = { state: 'connecting', bytes: 0 };
     stream('STARTING');
-    connectMain();
+    if (obs.server.Twitch !== 'hold') connectMain();
   };
 
   obs.startFromAitumDock = (name) =>
@@ -173,6 +174,7 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       if (['off', 'waiting', 'connecting'].includes(obs.main.state)) {
         return fail(501);
       }
+      if (obs.wedged) return;
       if (!obs.ignoreStopMain) obs.stopFromObsButton();
     },
     StopOutput: ({ outputName }) => {
@@ -189,6 +191,7 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       if (!out) return fail(600);
       if (out.state === 'connecting') return fail(501);
       if (obs.deaf.has(name)) return;
+      if (['waiting', 'connecting'].includes(obs.main.state)) obs.wedged = true;
       obs.outputs.delete(name);
       stopped(name);
     },

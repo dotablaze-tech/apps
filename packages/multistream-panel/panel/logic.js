@@ -108,6 +108,8 @@
       }
     }
 
+    const connecting = () => pending !== null && !pending.connected;
+
     const holdTwitch = (now) =>
       stopAllAt !== null &&
       now - stopAllAt < STOP_HOLD_MS &&
@@ -189,6 +191,9 @@
 
       const stuck = (r) =>
         r.stopAt !== null && now - r.stopAt > STOP_TIMEOUT_MS;
+      // Stopping another output while Twitch is still connecting leaves that
+      // Twitch stream sending nothing, deaf to stop, until OBS is restarted.
+      if (pending && main.active) pending.connected = true;
       // Asked to stop and not yet off. That outlasts a Stop all which a new
       // Twitch start has ended.
       const owed = (r) => r.cancelled || (r.stopAt !== null && !stuck(r));
@@ -200,7 +205,7 @@
       const live = [...rows, ...others].filter((r) => r.active);
       // One already told to stop is not news: a stuck one stays active.
       const fresh = live.filter((r) => r.stopAt === null);
-      if (mainGone && stopAllAt === null && fresh.length) {
+      if (mainGone && stopAllAt === null && fresh.length && !connecting()) {
         const names = new Set([
           ...(alert?.names ?? []),
           ...fresh.map((r) => r.label),
@@ -209,7 +214,7 @@
         starting = null;
       }
       for (const row of live) {
-        if (!stopOthers && !owed(row)) continue;
+        if (connecting() || (!stopOthers && !owed(row))) continue;
         const action = { type: 'stopOutput', name: outputName(row) };
         if (!action.name) action.name = row.name;
         stop(row, action, now, actions);
@@ -271,6 +276,12 @@
       }
       for (const row of [...rows, ...others]) {
         if (!row.active) continue;
+        if (connecting()) {
+          // Stopped later; remembered in case Twitch is started again first.
+          row.cancelled = true;
+          row.openAt ??= now;
+          continue;
+        }
         const name = outputName(row) ?? row.name;
         stop(row, { type: 'stopOutput', name }, now, actions);
       }
@@ -328,8 +339,10 @@
       if (stopAllAt !== null && row === main && row.active && stopMain) {
         return ['stopping', 'waiting for the other platforms first'];
       }
-      if (row.cancelled && !row.active) {
-        return ['stopping', 'still connecting; stopped once it connects'];
+      if (row.cancelled) {
+        return row.active
+          ? ['stopping', 'stopped once Twitch has connected']
+          : ['stopping', 'still connecting; stopped once it connects'];
       }
       if (row.reconnecting) return ['reconnecting', ''];
       if (row.sending) return ['live', ''];
