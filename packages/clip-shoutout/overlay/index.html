@@ -302,6 +302,8 @@
         const LOAD_GRACE_MS = 4000;
         const SLIDE_MS = 800;
         const NO_CLIP_CARD_MS = 9000;
+        const PAUSE_KEY = 'dz.clip.reel-pause';
+        const MAX_STORED_PAUSE_MS = 5 * 60 * 1000;
         const FRAME = (q.get('frame') || '880,245,900,506')
           .split(',')
           .map(Number);
@@ -559,6 +561,22 @@
             ctl = new AbortController(),
             pausedUntil = 0,
             running = false;
+          // OBS reloads this page when its scene becomes active, so the pause has to outlive it.
+          // Storage can be refused; the pause then lasts as long as the page.
+          function save() {
+            const latest = Date.now() + MAX_STORED_PAUSE_MS;
+            try {
+              localStorage.setItem(PAUSE_KEY, Math.min(pausedUntil, latest));
+            } catch {}
+          }
+          function restore() {
+            try {
+              const until = Number(localStorage.getItem(PAUSE_KEY));
+              // Further ahead than save() ever writes means damaged.
+              if (until <= Date.now() + MAX_STORED_PAUSE_MS)
+                pausedUntil = until;
+            } catch {}
+          }
           const shuffle = (a) => {
             for (let i = a.length - 1; i > 0; i--) {
               const j = Math.floor(Math.random() * (i + 1));
@@ -627,6 +645,7 @@
               await wait(clipMs(c), ctl.signal);
             }
           }
+          if (q.get('yield') !== '0') restore();
           handlers.push((p) => {
             if (p.type === '_connected') loop();
             else if (
@@ -646,11 +665,15 @@
                 2 * SLIDE_MS +
                 (p.clip ? clipMs(p.clip) + LOAD_GRACE_MS : NO_CLIP_CARD_MS) +
                 400;
+              save();
               ctl.abort();
               // Aborting does not wake a loop that is waiting for a clip list.
               blank();
             } else if (p.type === 'stop' || p.type === '_hidden') {
-              if (p.type === 'stop') pausedUntil = 0;
+              if (p.type === 'stop') {
+                pausedUntil = 0;
+                save();
+              }
               ctl.abort();
             }
           });

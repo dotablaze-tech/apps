@@ -109,7 +109,8 @@ Streamer.bot's `data/` folder (with Streamer.bot closed or right after Save).
      `http://127.0.0.1:7474/clipso/index.html?mode=reel&channel=dotablaze`,
      1920x1080, **Control audio via OBS on**, **Refresh browser when scene
      becomes active on** (fresh clip list on every BRB, and it recovers if
-     Streamer.bot started after OBS). Place at 0,0 directly above the BRB
+     Streamer.bot started after OBS), **Shutdown source when not visible off** (a
+     source that is shut down misses shoutouts). Place at 0,0 directly above the BRB
      background and below `Clip Shoutout`.
    - The reel draws its own navy frame, `HIGHLIGHTS` tag and title over the
      background's frame. With no clips it stays transparent, so the background's
@@ -177,8 +178,9 @@ in the scene collection that is actually live.
   `streamerbot/SETUP.md` exists only when the commands are used.
 - A second `!so` for a channel that is already showing or queued is ignored by the
   shoutout, but still lengthens the reel's pause, so the reel comes back late.
-- The reel forgets its pause when it reloads. If the BRB scene becomes active while a
-  shoutout plays, the refresh can start the reel over it.
+- A shoutout that waits because its source is hidden can outlast the reel's pause, so the
+  reel can play over it once the source is shown. After a reload the reel also remembers a
+  pause of 5 minutes at most.
 
 ## Known risks
 

@@ -161,3 +161,84 @@ test('takes the finished clip down at once when a shoutout arrives during a refe
   await page.broadcast(shoutout('friend'));
   assertEmpty(page, 'as soon as the shoutout arrives');
 });
+
+// One shoutout of a 10s clip pauses the reel for both slides, the clip, its 1s, the load grace and the gap.
+const ONE_SHOUTOUT_MS = 1600 + 11_000 + 4000 + 400;
+
+// OBS reloads the reel each time its scene becomes active; only storage survives that.
+async function load(store, at = 0, extra = '') {
+  const search = `?mode=reel&channel=SomeChannel${extra}`;
+  const page = await boot(search, { store, at });
+  await page.open();
+  return page;
+}
+const fetches = (page) =>
+  page.socket().sent.filter((m) => m.request === 'DoAction').length;
+const PAUSE_KEY = 'dz.clip.reel-pause';
+
+test('a reload during a shoutout stays paused until it ends', async () => {
+  const store = new Map();
+  await (await load(store)).broadcast(shoutout('friend'));
+  const page = await load(store, 5000);
+  await page.advance(ONE_SHOUTOUT_MS - 5001);
+  assert.equal(fetches(page), 0);
+  assertEmpty(page, 'just before the pause ends');
+  await page.advance(1);
+  assert.equal(fetches(page), 1);
+});
+
+test('stop before a reload leaves nothing to restore', async () => {
+  const store = new Map();
+  const before = await load(store);
+  await before.broadcast(shoutout('friend'));
+  await before.broadcast(stop);
+  assert.equal(fetches(await load(store, 1000)), 1);
+});
+
+test('stop ends a restored pause', async () => {
+  const store = new Map();
+  await (await load(store)).broadcast(shoutout('friend'));
+  const page = await load(store, 1000);
+  assert.equal(fetches(page), 0);
+  await page.broadcast(stop);
+  assert.equal(fetches(page), 1);
+});
+
+test('an expired or damaged stored pause is ignored', async () => {
+  for (const value of ['text', '', '500', 'NaN', '9999999999999', 'Infinity']) {
+    const page = await load(new Map([[PAUSE_KEY, value]]), 1000);
+    assert.equal(fetches(page), 1, value);
+  }
+});
+
+test('a long queue is restored as five minutes at most', async () => {
+  const store = new Map();
+  const before = await load(store);
+  for (let i = 0; i < 20; i++) await before.broadcast(shoutout(`friend${i}`));
+  const page = await load(store, 1000);
+  await page.advance(298_000);
+  assert.equal(fetches(page), 0);
+  await page.advance(1000);
+  assert.equal(fetches(page), 1);
+});
+
+test('a reel that does not yield ignores a stored pause', async () => {
+  const store = new Map();
+  await (await load(store)).broadcast(shoutout('friend'));
+  assert.equal(fetches(await load(store, 1000, '&yield=0')), 1);
+});
+
+test('works without usable storage', async () => {
+  const refuse = () => {
+    throw new Error('storage refused');
+  };
+  const page = await load({ get: refuse, set: refuse });
+  assert.equal(fetches(page), 1);
+  await answerReel(page, clips);
+  await page.advance(800);
+  await page.broadcast(shoutout('friend'));
+  assertEmpty(page, 'during a shoutout');
+  await page.broadcast(stop);
+  await page.advance(800);
+  assert.notEqual(page.iframe(page.reel), null);
+});

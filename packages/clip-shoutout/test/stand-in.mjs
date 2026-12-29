@@ -55,8 +55,9 @@ class Element {
   }
 }
 
-export async function boot(search = '') {
-  let now = 0;
+// A page reload is a second boot with the same `store` and a later `at`.
+export async function boot(search = '', { store = new Map(), at = 0 } = {}) {
+  let now = at;
   let nextTimer = 1;
   const timers = new Map();
   const sockets = [];
@@ -98,6 +99,10 @@ export async function boot(search = '') {
       addEventListener: (t, f) => (windowListeners[t] ??= []).push(f),
     },
     WebSocket: Socket,
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, String(v)),
+    },
     Date: { now: () => now },
     setTimeout: (fn, ms) => {
       timers.set(nextTimer, { fn, at: now + Math.max(0, ms || 0) });
