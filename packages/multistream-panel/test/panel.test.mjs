@@ -852,3 +852,28 @@ test('a platform that did connect is not later taken for still connecting', asyn
   await ui.pass(4);
   assert.equal(obs.isLive('Kick'), true);
 });
+
+test('pressing Stop all again does not lengthen the wait for our own start', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'late';
+  ui.startAll();
+  await ui.pass(2);
+  ui.stopAll();
+  await ui.pass(25);
+  ui.stopAll();
+  await ui.pass(15);
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('pressing Stop all again does not lengthen the hold on Twitch', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(8);
+  ui.stopAll();
+  await ui.pass(5);
+  assert.equal(obs.isLive('Twitch'), false);
+});
