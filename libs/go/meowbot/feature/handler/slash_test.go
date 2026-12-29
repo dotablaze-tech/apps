@@ -70,10 +70,8 @@ func wantEmbed(t *testing.T, r reply, title, description string, color int) {
 		t.Fatalf("want one ephemeral embed, got %+v", r.Data)
 	}
 	e := r.Data.Embeds[0]
-	// Error replies append the raw database error, which is not pinned here.
-	got, _, _ := strings.Cut(e.Description, "\n\n```")
-	if e.Title != title || got != description || e.Color != color {
-		t.Fatalf("got %q %q %#x, want %q %q %#x", e.Title, got, e.Color, title, description, color)
+	if e.Title != title || e.Description != description || e.Color != color {
+		t.Fatalf("got %q %q %#x, want %q %q %#x", e.Title, e.Description, e.Color, title, description, color)
 	}
 }
 
