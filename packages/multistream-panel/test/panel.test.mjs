@@ -1,0 +1,681 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createObs, openPanel } from './stand-in.mjs';
+
+async function run(t, options) {
+  const obs = createObs();
+  const ui = openPanel(obs, options);
+  t.after(() => ui.close());
+  await ui.pass(1);
+  return { obs, ui };
+}
+
+test('Start all brings up Twitch, then the others', async (t) => {
+  const { obs, ui } = await run(t);
+  assert.equal(ui.states(), 'off off off');
+  assert.equal(ui.view().canStart, true);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  assert.equal(ui.states(), 'starting starting starting');
+  assert.ok(
+    !obs.log.includes('start_output'),
+    'nothing else before Twitch is up',
+  );
+  obs.release('Twitch');
+  await ui.pass(5);
+  assert.equal(ui.states(), 'live live live');
+  assert.equal(ui.warnings(), '');
+});
+
+test('Stop all stops all three', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(ui.states(), 'off off off');
+  for (const name of ['Twitch', 'YouTube', 'Kick']) {
+    assert.equal(obs.isLive(name), false, name);
+  }
+  assert.equal(ui.warnings(), '');
+});
+
+test('Stop all works even when Aitum would ask "are you sure" first', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.confirmStop = true;
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('one platform failing leaves the other two live', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'refuse';
+  await ui.goLive();
+  assert.equal(ui.states(), 'live live failed');
+  assert.equal(ui.detail('kick'), 'could not connect');
+  assert.equal(obs.isLive('YouTube'), true);
+});
+
+test('a connected output that sends nothing is never shown as live', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'silent';
+  await ui.goLive();
+  assert.equal(ui.state('kick'), 'starting');
+});
+
+test('a platform that never answers is marked failed', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  assert.equal(ui.state('kick'), 'starting');
+  await ui.pass(31);
+  assert.equal(ui.state('kick'), 'failed');
+});
+
+test('Twitch refusing the stream starts nothing else', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'refuse';
+  await ui.goLive();
+  assert.equal(ui.states(), 'failed off off');
+  assert.ok(!obs.log.includes('start_output'));
+});
+
+test('Twitch dropping stops the others and says so', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.drop('Twitch');
+  await ui.pass(3);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.match(
+    ui.warnings(),
+    /Twitch was not live, so the panel stopped YouTube, Kick/,
+  );
+  assert.equal(ui.state('twitch'), 'failed');
+});
+
+test('stopping the stream with the OBS button stops the others', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.stopFromObsButton();
+  await ui.pass(3);
+  assert.equal(ui.states(), 'off off off');
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('a short Twitch reconnect warns; a long one stops the others', async (t) => {
+  const { obs, ui } = await run(t, { graceMs: 20000 });
+  await ui.goLive();
+  obs.drop('Twitch', { retry: true });
+  await ui.pass(5);
+  assert.equal(ui.state('twitch'), 'reconnecting');
+  assert.match(
+    ui.warnings(),
+    /Twitch is reconnecting but YouTube, Kick still live/,
+  );
+  assert.equal(obs.isLive('YouTube'), true);
+  await ui.pass(20);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('the others stop as soon as Twitch starts stopping', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.slowStop = true;
+  obs.stopFromObsButton();
+  await ui.pass(3);
+  assert.equal(obs.isLive('Twitch'), true);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('Start all is not offered while Twitch is reconnecting', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'refuse';
+  await ui.goLive();
+  assert.equal(ui.view().canStart, true);
+  obs.drop('Twitch', { retry: true });
+  await ui.pass(2);
+  assert.equal(ui.view().canStart, false);
+});
+
+test('a Start all that times out leaves a Twitch stream it did not start', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'silent';
+  obs.main = { state: 'silent', bytes: 0 };
+  await ui.pass(2);
+  ui.startAll();
+  await ui.pass(33);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('Stop all is still applied after contact is lost and found', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.frozen = true;
+  ui.stopAll();
+  await ui.pass(6);
+  assert.equal(ui.states(), 'unknown unknown unknown');
+  obs.frozen = false;
+  await ui.pass(10);
+  for (const name of ['Twitch', 'YouTube', 'Kick']) {
+    assert.equal(obs.isLive(name), false, name);
+  }
+});
+
+test('two outputs with one name are called out', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.namesakes = [
+    { outputName: 'multi-output', outputActive: false },
+    { outputName: 'multi-output', outputActive: true },
+  ];
+  await ui.pass(2);
+  assert.match(ui.warnings(), /Two outputs share a name/);
+});
+
+test('a platform dropping on its own shows failed', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.drop('Kick');
+  await ui.pass(3);
+  assert.equal(ui.states(), 'live live failed');
+});
+
+test('Stop all while a platform is still connecting stops it when it connects', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(5);
+  // Twitch is held: stopping it now would leave Kick stuck in OBS.
+  assert.equal(obs.isLive('Twitch'), true);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(ui.states(), 'stopping off stopping');
+  obs.release('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), false);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(ui.states(), 'off off off');
+});
+
+test('Stop all does not wait long for a platform that never connects', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(12);
+  assert.equal(obs.isLive('Twitch'), false);
+});
+
+test('Stop all stops a late platform even when Twitch will not stop', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  obs.ignoreStopMain = true;
+  ui.stopAll();
+  await ui.pass(12);
+  obs.release('Kick');
+  await ui.pass(12);
+  assert.equal(obs.isLive('Twitch'), true);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.match(ui.warnings(), /Twitch did not stop/);
+});
+
+test('Stop all while Twitch is still connecting stops it when it connects', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(ui.state('twitch'), 'stopping');
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), false);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.equal(ui.states(), 'off off off');
+});
+
+test('an output that will not stop is called out', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('Kick');
+  ui.stopAll();
+  await ui.pass(12);
+  assert.equal(ui.state('kick'), 'stopping');
+  assert.match(ui.warnings(), /Kick did not stop\. Stop it in OBS now\./);
+});
+
+for (const [how, lose] of [
+  [
+    'the connection closes',
+    (obs) => [...obs.sockets].forEach((s) => s.close()),
+  ],
+  ['OBS stops answering', (obs) => (obs.frozen = true)],
+]) {
+  test(`when ${how}, every row says unknown, never off`, async (t) => {
+    const { obs, ui } = await run(t);
+    await ui.goLive();
+    obs.frozen = true;
+    lose(obs);
+    await ui.pass(6);
+    assert.equal(ui.states(), 'unknown unknown unknown');
+    assert.match(ui.warnings(), /may still be live/);
+    assert.equal(ui.view().canStart, false);
+    assert.equal(ui.view().canStop, false);
+  });
+}
+
+test('reloading the panel mid-stream shows what is live', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  ui.close();
+  const reloaded = openPanel(obs);
+  t.after(() => reloaded.close());
+  assert.equal(reloaded.states(), 'unknown unknown unknown');
+  await reloaded.pass(3);
+  assert.equal(reloaded.states(), 'live live live');
+});
+
+test('opening the panel with Twitch off and another output live stops it', async (t) => {
+  const obs = createObs();
+  obs.startFromAitumDock('YouTube');
+  const ui = openPanel(obs);
+  t.after(() => ui.close());
+  await ui.pass(3);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.match(ui.warnings(), /the panel stopped YouTube/);
+});
+
+test('without Aitum the other rows say why they cannot start', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.configured = null;
+  await ui.goLive();
+  assert.equal(ui.states(), 'live failed failed');
+  assert.equal(ui.detail('kick'), 'Aitum Multistream not found');
+});
+
+test('a wrong password is reported and nothing is claimed', async (t) => {
+  const obs = createObs();
+  const ui = openPanel(obs, { password: 'wrong' });
+  t.after(() => ui.close());
+  await ui.pass(2);
+  assert.equal(ui.client.error(), 'OBS refused the password.');
+  await ui.pass(5);
+  assert.equal(obs.connections.length, 1, 'a refused password is not retried');
+  assert.equal(ui.states(), 'unknown unknown unknown');
+});
+
+test('never asks OBS for anything that carries a stream key', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(3);
+  for (const request of obs.log)
+    assert.doesNotMatch(request, /Settings|Profile/);
+});
+
+test('our own start, reported late, does not cancel Stop all', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'late';
+  ui.startAll();
+  await ui.pass(2);
+  ui.stopAll();
+  await ui.pass(5);
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), false);
+});
+
+test('a stream started in OBS after Stop all is left alone', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(2);
+  obs.release('Kick');
+  await ui.pass(4);
+  obs.startFromObsButton();
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('an extra output stays listed, as unknown, without contact', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.startFromAitumDock('Extra');
+  await ui.pass(2);
+  assert.equal(ui.view().rows.at(-1).state, 'live');
+  obs.frozen = true;
+  await ui.pass(6);
+  assert.equal(ui.view().rows.length, 4);
+  assert.equal(ui.view().rows.at(-1).state, 'unknown');
+});
+
+test('OBS reporting a stop acts at once, without waiting for the timer', async (t) => {
+  const obs = createObs();
+  obs.startFromObsButton();
+  obs.startFromAitumDock('YouTube');
+  const ui = openPanel(obs, { pollMs: 600_000 });
+  t.after(() => ui.close());
+  await ui.pass(1);
+  assert.equal(obs.isLive('YouTube'), true);
+  obs.stopFromObsButton();
+  await ui.pass(1);
+  assert.equal(obs.isLive('YouTube'), false);
+});
+
+for (const [how, failure] of [
+  ['before OBS announces it', 'setup-fail'],
+  ['after OBS announced it', 'start-fail'],
+]) {
+  test(`a Twitch start failing ${how} does not stop a later one`, async (t) => {
+    const { obs, ui } = await run(t);
+    obs.server.Twitch = failure;
+    ui.startAll();
+    await ui.pass(40);
+    obs.server.Twitch = 'ok';
+    obs.startFromObsButton();
+    await ui.pass(20);
+    assert.equal(obs.isLive('Twitch'), true);
+    assert.equal(ui.state('twitch'), 'live');
+  });
+
+  test(`Stop all after a Twitch start failing ${how} finishes`, async (t) => {
+    const { obs, ui } = await run(t);
+    obs.server.Twitch = failure;
+    ui.startAll();
+    await ui.pass(2);
+    ui.stopAll();
+    await ui.pass(125);
+    assert.equal(ui.states(), 'off off off');
+    assert.equal(ui.view().canStart, true);
+    obs.server.Twitch = 'ok';
+    obs.startFromObsButton();
+    await ui.pass(5);
+    assert.equal(obs.isLive('Twitch'), true);
+  });
+}
+
+test('a start made in OBS soon after Stop all is not taken for ours', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'start-fail';
+  ui.startAll();
+  await ui.pass(2);
+  ui.stopAll();
+  await ui.pass(5);
+  obs.server.Twitch = 'ok';
+  obs.startFromObsButton();
+  await ui.pass(5);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('the wait for our own start counts from Stop all', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'late';
+  ui.startAll();
+  await ui.pass(25);
+  ui.stopAll();
+  await ui.pass(20);
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), false);
+});
+
+// Kick connects, sends nothing and ignores every stop.
+async function stuckKick(t) {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'silent';
+  obs.deaf.add('Kick');
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(25);
+  assert.equal(ui.state('kick'), 'stopping');
+  assert.match(ui.warnings(), /Kick is stuck in OBS/);
+  return { obs, ui };
+}
+
+test('a stuck output does not keep Stop all in force', async (t) => {
+  const { obs, ui } = await stuckKick(t);
+  obs.startFromAitumDock('YouTube');
+  await ui.pass(3);
+  assert.equal(obs.isLive('YouTube'), false);
+  assert.match(ui.warnings(), /the panel stopped YouTube\./);
+  obs.startFromObsButton();
+  await ui.pass(3);
+  obs.startFromAitumDock('YouTube');
+  await ui.pass(3);
+  assert.equal(obs.isLive('YouTube'), true);
+});
+
+test('Start all still brings the others up beside a stuck output', async (t) => {
+  const { obs, ui } = await stuckKick(t);
+  // Twitch takes a moment, as it does in OBS.
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.isLive('Twitch'), true);
+  assert.equal(obs.isLive('YouTube'), true);
+});
+
+test('outputs that stream to nobody are neither listed nor stopped', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.local = ['simple_file_output', 'replay_buffer', 'virtualcam_output'];
+  await ui.goLive();
+  assert.equal(ui.view().rows.length, 3);
+  ui.stopAll();
+  await ui.pass(3);
+  assert.deepEqual(obs.stoppedLocal, []);
+});
+
+test('the Twitch output is never treated as one of the others', async (t) => {
+  const { obs, ui } = await run(t, { graceMs: 5000 });
+  await ui.goLive();
+  assert.equal(ui.view().rows.length, 3);
+  obs.drop('Twitch', { retry: true });
+  await ui.pass(10);
+  assert.equal(obs.isLive('Twitch'), true, 'left to OBS to reconnect');
+});
+
+test('an output that stops sending shows stalled, not live', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.outputs.get('Kick').state = 'silent';
+  await ui.pass(7);
+  assert.equal(ui.states(), 'live live stalled');
+});
+
+test('after a reload a stalled output is never shown as live', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.outputs.get('Kick').state = 'silent';
+  ui.close();
+  const reloaded = openPanel(obs);
+  t.after(() => reloaded.close());
+  for (let second = 1; second <= 8; second++) {
+    await reloaded.pass(1);
+    assert.notEqual(reloaded.state('kick'), 'live', `after ${second} s`);
+  }
+  assert.equal(reloaded.states(), 'live live stalled');
+});
+
+test('the first reading after regaining contact is not called stalled', () => {
+  const panel = globalThis.MultistreamPanel.createPanel({ targets: [] });
+  const sending = (bytes) => ({
+    main: { active: true, reconnecting: false, bytes },
+    outputs: [],
+    configured: [],
+  });
+  const twitch = (now) => panel.view(now).rows[0].state;
+  panel.update(sending(1000), 0);
+  panel.update(sending(2000), 1000);
+  assert.equal(twitch(1000), 'live');
+  panel.disconnected();
+  panel.update(sending(9000), 60000);
+  assert.equal(twitch(60000), 'starting');
+  panel.update(sending(10000), 61000);
+  assert.equal(twitch(61000), 'live');
+});
+
+test('what is shown expires when nothing more is heard', async (t) => {
+  const { ui } = await run(t);
+  await ui.goLive();
+  ui.skip(5);
+  assert.equal(ui.states(), 'unknown unknown unknown');
+});
+
+test('a closed connection is unknown at once', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  for (const socket of [...obs.sockets]) socket.close();
+  await Promise.resolve();
+  assert.equal(ui.states(), 'unknown unknown unknown');
+});
+
+test('a Start all is not resumed after contact is lost', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  for (const socket of [...obs.sockets]) socket.close();
+  await ui.pass(5);
+  obs.release('Twitch');
+  await ui.pass(5);
+  assert.equal(ui.states(), 'live off off');
+  assert.ok(!obs.log.includes('start_output'));
+});
+
+for (const [port, used] of [
+  ['4460', 4460],
+  ['obs', 4455],
+  ['', 4455],
+  ['70000', 4455],
+]) {
+  test(`port "${port}" connects to ${used}`, async (t) => {
+    const obs = createObs();
+    const ui = openPanel(obs, { port });
+    t.after(() => ui.close());
+    assert.equal(obs.connections[0], `ws://127.0.0.1:${used}`);
+  });
+}
+
+test('Stop all survives a short loss of contact', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  ui.stopAll();
+  await ui.pass(2);
+  for (const socket of [...obs.sockets]) socket.close();
+  await ui.pass(5);
+  obs.release('Twitch');
+  await ui.pass(5);
+  assert.equal(obs.isLive('Twitch'), false);
+});
+
+test('Stop all still applies to a Twitch that takes a minute to connect', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  ui.stopAll();
+  await ui.pass(60);
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Twitch'), false);
+});
+
+// Stop all while Kick is connecting, then Twitch started again by hand.
+async function restartedOverKick(t) {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(13);
+  assert.equal(obs.isLive('Twitch'), false);
+  obs.startFromObsButton();
+  await ui.pass(3);
+  return { obs, ui };
+}
+
+for (const seconds of [1, 60]) {
+  test(`a cancelled platform connecting ${seconds} s later is stopped, Twitch left on`, async (t) => {
+    const { obs, ui } = await restartedOverKick(t);
+    await ui.pass(seconds);
+    assert.equal(ui.state('kick'), 'stopping');
+    obs.release('Kick');
+    await ui.pass(4);
+    assert.equal(obs.isLive('Kick'), false);
+    assert.equal(obs.isLive('Twitch'), true);
+    assert.equal(ui.states(), 'live off off');
+  });
+}
+
+test('a platform started again after it gave up is left alone', async (t) => {
+  const { obs, ui } = await restartedOverKick(t);
+  obs.drop('Kick');
+  await ui.pass(2);
+  obs.startFromAitumDock('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), true);
+});
+
+test('a platform started again after it was stopped is left alone', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(3);
+  obs.startFromObsButton();
+  await ui.pass(3);
+  obs.startFromAitumDock('YouTube');
+  await ui.pass(4);
+  assert.equal(obs.isLive('YouTube'), true);
+});
+
+test('a platform started after the wait for the cancelled one ends is left alone', async (t) => {
+  const { obs, ui } = await restartedOverKick(t);
+  await ui.pass(130);
+  obs.startFromAitumDock('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), true);
+});
+
+test('Start all withdraws an earlier cancel', async (t) => {
+  const { obs, ui } = await restartedOverKick(t);
+  ui.startAll();
+  await ui.pass(3);
+  obs.release('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), true);
+});
+
+test('a stop not yet obeyed is still sent after Twitch is started again', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('Kick');
+  ui.stopAll();
+  await ui.pass(3);
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.deaf.delete('Kick');
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('a stuck platform replaced after its limit is not stopped again', async (t) => {
+  const { obs, ui } = await stuckKick(t);
+  obs.startFromObsButton();
+  await ui.pass(3);
+  obs.deaf.delete('Kick');
+  obs.startFromAitumDock('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), true);
+});

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Multistream</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        min-width: 150px;
+        margin: 0;
+        padding: 10px;
+        background: #14151a;
+        color: #f2f3f5;
+        font:
+          14px/1.35 system-ui,
+          'Segoe UI',
+          sans-serif;
+      }
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .buttons button {
+        flex: 1 1 100px;
+      }
+      button {
+        border: 0;
+        border-radius: 6px;
+        padding: 12px 8px;
+        font: inherit;
+        font-weight: 700;
+        color: #fff;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      #start {
+        background: #1f7a3d;
+      }
+      #stop {
+        background: #b3261e;
+      }
+      .warning {
+        margin: 10px 0 0;
+        padding: 10px;
+        border: 3px solid #ff5449;
+        border-radius: 6px;
+        background: #5c0f0a;
+        font-size: 16px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      ul {
+        margin: 10px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 2px 8px;
+        align-items: center;
+        padding: 9px 10px;
+        margin-bottom: 6px;
+        border-radius: 6px;
+        background: #1e2028;
+      }
+      li span:first-child {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        min-width: 0;
+      }
+      .state {
+        min-width: 108px;
+        padding: 3px 8px;
+        border-radius: 4px;
+        text-align: center;
+        text-transform: uppercase;
+        font-size: 12px;
+        font-weight: 700;
+        background: #3a3d48;
+      }
+      .live {
+        background: #1f7a3d;
+      }
+      .starting,
+      .stopping,
+      .reconnecting,
+      .stalled {
+        background: #8a5a00;
+      }
+      .failed {
+        background: #b3261e;
+      }
+      .unknown {
+        background: repeating-linear-gradient(
+          45deg,
+          #6b5200 0 8px,
+          #3a2d00 8px 16px
+        );
+      }
+      .detail {
+        flex-basis: 100%;
+        color: #b9bcc6;
+        font-size: 12px;
+      }
+      form {
+        margin-top: 10px;
+        display: grid;
+        gap: 6px;
+      }
+      input {
+        padding: 8px;
+        border-radius: 6px;
+        border: 1px solid #3a3d48;
+        background: #1e2028;
+        color: inherit;
+        font: inherit;
+      }
+      form button {
+        background: #3a3d48;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="buttons">
+      <button id="start" type="button" disabled>Start all</button>
+      <button id="stop" type="button" disabled>Stop all</button>
+    </div>
+    <div id="warnings" role="alert"></div>
+    <ul id="rows"></ul>
+    <form id="signin" hidden>
+      <label for="password">OBS WebSocket password</label>
+      <input id="password" type="password" autocomplete="off" />
+      <button type="submit">Connect</button>
+    </form>
+    <script src="logic.js"></script>
+    <script src="obs.js"></script>
+    <script src="page.js"></script>
+  </body>
+</html>
