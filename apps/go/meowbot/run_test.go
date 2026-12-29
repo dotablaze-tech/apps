@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strings"
 	"sync"
@@ -39,6 +41,9 @@ func TestMainProcess(t *testing.T) {
 	}
 	http.DefaultTransport = onlyFake{fake, http.DefaultTransport}
 	os.Args = append([]string{"meowbot"}, strings.Fields(args)...)
+	// Until the bot registers its own handler SIGTERM would kill the process,
+	// and nothing says when that has happened.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM)
 	main()
 }
 
@@ -159,17 +164,32 @@ func TestBotServesEventsAndStopsOnSIGTERM(t *testing.T) {
 		}
 	}
 
-	// The signal handler is installed just after the online line is logged.
-	time.Sleep(500 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+	if database.seen.has("terminate") {
+		t.Fatalf("a database connection was closed early:\n%s", out)
 	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("%v:\n%s", err, out)
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	// Resent because a signal that arrives before the bot listens is dropped.
+	resend := time.NewTicker(50 * time.Millisecond)
+	defer resend.Stop()
+	for running := true; running; {
+		select {
+		case err := <-exited:
+			if err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			running = false
+		case <-resend.C:
+			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Fatal(err)
+			}
+		}
 	}
 	if !strings.Contains(out.String(), "shut down gracefully") {
 		t.Fatalf("killed without shutting down:\n%s", out)
 	}
+	// Exiting only drops the socket; the driver says goodbye when it is closed.
+	eventually(t, "the database to be closed", out, func() bool { return database.seen.has("terminate") })
 	eventually(t, "the gateway to be closed", out, func() bool { return discord.requests.has("closed normally") })
 }
 

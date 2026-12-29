@@ -97,7 +97,11 @@ func (p *fakePostgres) serve(c net.Conn) {
 			return
 		}
 		body := read(binary.BigEndian.Uint32(h[1:]) - 4)
-		if body == nil || h[0] == 'X' {
+		if body == nil {
+			return
+		}
+		if h[0] == 'X' {
+			p.seen.add("terminate")
 			return
 		}
 		switch {
