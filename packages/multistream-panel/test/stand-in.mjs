@@ -54,6 +54,12 @@ export function createObs({ password = 'stand-in-password' } = {}) {
     });
 
   function connectMain() {
+    if (obs.main.doubled) {
+      obs.main = { state: OFF, bytes: 0 };
+      stream('STOPPED');
+      stream('STOPPED');
+      return;
+    }
     const silent = obs.server.Twitch === 'silent' || obs.wedged;
     obs.main = { state: silent ? 'silent' : 'live', bytes: 0 };
     stream('STARTED');
@@ -152,6 +158,12 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       return out ? statusOf(out) : fail(600);
     },
     StartStream: () => {
+      // Real OBS accepts this and then neither attempt connects.
+      if (obs.main.state === 'connecting') {
+        obs.main.doubled = true;
+        stream('STARTING');
+        return;
+      }
       if (obs.main.state !== OFF) return fail(500);
       if (obs.server.Twitch === 'late') {
         obs.main = { state: 'waiting', bytes: 0 };

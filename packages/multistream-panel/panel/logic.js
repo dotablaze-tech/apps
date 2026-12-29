@@ -276,9 +276,17 @@
       if (!configured) {
         for (const row of rows) row.failed = 'Aitum Multistream not found';
       }
-      starting = { at: now, ownsMain: !main.active };
+      expire(now);
+      // A stream someone else is starting is not this Start all's to take back.
+      starting = {
+        at: now,
+        ownsMain: !main.active && (!pending?.announced || pending.ours),
+      };
       if (main.active) return [];
       mainStopping = false;
+      // Asked again while connecting, OBS starts the same output a second time
+      // and both attempts fail. So an announced start is waited for instead.
+      if (pending?.announced) return [];
       pending = { at: now, announced: false };
       return [{ type: 'startMain' }];
     }
@@ -328,7 +336,9 @@
           stopMain = false;
           stopAllAt = null;
         }
-        pending = { at: now, announced: true };
+        // Ours if it is the announcement this panel was waiting for.
+        const ours = pending !== null && !pending.announced;
+        pending = { at: now, announced: true, ours };
         main.failed = null;
       } else if (type === 'mainStopped') {
         if (pending && !stopMain && !main.wasLive) {

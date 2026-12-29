@@ -877,3 +877,54 @@ test('pressing Stop all again does not lengthen the hold on Twitch', async (t) =
   await ui.pass(5);
   assert.equal(obs.isLive('Twitch'), false);
 });
+
+test('Start all beside a hand start leaves it announced, and leaves it be', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  await ui.pass(2);
+  ui.startAll();
+  obs.startFromAitumDock('Kick');
+  await ui.pass(35);
+  assert.equal(obs.isLive('Kick'), true, 'not stopped while Twitch connects');
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.wedged, false);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('a second Start all does not restart a connecting Twitch', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  ui.startAll();
+  await ui.pass(3);
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(ui.states(), 'live live live');
+});
+
+test('a second Start all keeps its own announced start', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(13);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  ui.startAll();
+  await ui.pass(2);
+  obs.release('Kick');
+  await ui.pass(35);
+  assert.equal(obs.isLive('Kick'), true, 'not stopped while Twitch connects');
+  const stops = () => obs.log.filter((r) => r === 'StopStream').length;
+  const before = stops();
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.wedged, false);
+  // It connects, and being still its own start is then taken back.
+  assert.equal(stops(), before + 1);
+  assert.equal(obs.isLive('Twitch'), false);
+});
