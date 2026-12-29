@@ -21,6 +21,11 @@
   // After this long without contact, a Stop all not yet seen obeyed is dropped:
   // it must not stop a stream started much later.
   const FORGET_MS = 120000;
+  // Aitum edits a list shared by its outputs, without a lock, as each one stops,
+  // and two at once can crash OBS. So its outputs are stopped one at a time: the
+  // next when this one has been off for a moment, or has not stopped in time.
+  const STOP_TURN_MS = 4000;
+  const STOP_SETTLE_MS = 500;
   const MAIN_NAMES = ['simple_stream', 'adv_stream', 'rtmp multitrack video'];
   const OUTPUT_PREFIX = {
     false: 'aitum_multi_output_',
@@ -41,6 +46,7 @@
     cancelled: false, // Stop all pressed while it was still open
     stopAt: null,
     stopSentAt: null,
+    askedOffAt: null, // when OBS was first asked to stop it
     failed: null,
   });
 
@@ -68,7 +74,7 @@
       row.askedAt = null;
       row.failed = null;
     }
-    if (!row.active) row.stopSentAt = row.stopAt = null;
+    if (!row.active) row.stopSentAt = row.askedOffAt = row.stopAt = null;
   }
 
   function createPanel({ targets, graceMs = 60000 }) {
@@ -87,20 +93,48 @@
     let mainStopping = false; // OBS announces only deliberate stops
     let alert = null;
     let duplicates = false;
+    let turn = null; // the Aitum output now being stopped
 
     const outputName = (row) => {
       const entry = configured?.find((c) => c.name === row.name);
       return entry ? OUTPUT_PREFIX[Boolean(entry.vertical)] + row.name : null;
     };
 
-    function stop(row, action, now, actions) {
+    const due = (row, now) =>
+      row.stopSentAt === null || now - row.stopSentAt >= RESEND_MS;
+
+    function send(row, action, now, actions) {
+      if (!due(row, now)) return;
+      row.stopSentAt = now;
+      row.askedOffAt ??= now;
+      actions.push(action);
+    }
+
+    // Aitum's outputs are only collected here; stopNext sends them in turn.
+    function stop(row, action, now, actions, queue) {
       row.stopAt ??= now;
       row.askedAt = row.openAt = null;
       row.cancelled = false;
       row.wasLive = false;
-      if (row.stopSentAt !== null && now - row.stopSentAt < RESEND_MS) return;
-      row.stopSentAt = now;
-      actions.push(action);
+      if (action.name?.startsWith(OUTPUT_PREFIX.false)) {
+        queue.push({ row, action });
+      } else send(row, action, now, actions);
+    }
+
+    function stopNext(queue, now, actions) {
+      const over =
+        turn &&
+        (now - turn.at >= STOP_TURN_MS ||
+          (turn.offAt !== null && now - turn.offAt >= STOP_SETTLE_MS));
+      if (over) turn = null;
+      if (turn) return;
+      // Never asked first, then the longest ago, so one that hangs goes last.
+      const [next] = queue
+        .filter(({ row }) => due(row, now))
+        .sort((a, b) => (a.row.stopSentAt ?? 0) - (b.row.stopSentAt ?? 0));
+      if (!next) return;
+      send(next.row, next.action, now, actions);
+      turn = { name: next.action.name, at: now, offAt: null };
     }
 
     function expire(now) {
@@ -119,11 +153,11 @@
         return;
       }
       unconfirmed = true;
-      stopAllAt = null;
+      stopAllAt = turn = null;
       stopMain = false;
       for (const row of all) {
         row.cancelled = false;
-        row.openAt = row.stopAt = row.stopSentAt = null;
+        row.openAt = row.stopAt = row.stopSentAt = row.askedOffAt = null;
       }
     }
 
@@ -209,8 +243,15 @@
         }
       }
 
+      // Counted from the first request, not from when it joined the queue.
       const stuck = (r) =>
-        r.stopAt !== null && now - r.stopAt > STOP_TIMEOUT_MS;
+        r.askedOffAt !== null && now - r.askedOffAt > STOP_TIMEOUT_MS;
+      if (turn && turn.offAt === null) {
+        const on = [...rows, ...others].some(
+          (r) => r.active && (outputName(r) ?? r.name) === turn.name,
+        );
+        if (!on) turn.offAt = now;
+      }
       // Stopping another output while Twitch is still connecting leaves that
       // Twitch stream sending nothing, deaf to stop, until OBS is restarted.
       if (pending && main.active) pending.connected = true;
@@ -233,12 +274,14 @@
         alert = { names: [...names] };
         starting = null;
       }
+      const queue = [];
       for (const row of live) {
         if (connecting() || (!stopOthers && !owed(row))) continue;
         const action = { type: 'stopOutput', name: outputName(row) };
         if (!action.name) action.name = row.name;
-        stop(row, action, now, actions);
+        stop(row, action, now, actions, queue);
       }
+      stopNext(queue, now, actions);
 
       // After the others: the hold below depends on what is still unsent.
       if (stopMain) {
@@ -268,6 +311,10 @@
         row.failed = row.openAt = null;
         row.cancelled = false;
       }
+      // A stop still waiting its turn is withdrawn with the rest.
+      for (const row of [...rows, ...others]) {
+        if (row.stopSentAt === null) row.stopAt = null;
+      }
       for (const row of rows) {
         if (configured && !outputName(row)) {
           row.failed = `no output named "${row.name}" in Aitum Multistream`;
@@ -286,7 +333,9 @@
       mainStopping = false;
       // Asked again while connecting, OBS starts the same output a second time
       // and both attempts fail. So an announced start is waited for instead.
-      if (pending?.announced) return [];
+      if (pending?.announced) {
+        return [];
+      }
       pending = { at: now, announced: false };
       return [{ type: 'startMain' }];
     }
@@ -310,6 +359,7 @@
       if (main.active && !holdTwitch(now)) {
         stop(main, { type: 'stopMain' }, now, actions);
       }
+      const queue = [];
       for (const row of [...rows, ...others]) {
         if (!row.active) continue;
         if (connecting()) {
@@ -319,8 +369,9 @@
           continue;
         }
         const name = outputName(row) ?? row.name;
-        stop(row, { type: 'stopOutput', name }, now, actions);
+        stop(row, { type: 'stopOutput', name }, now, actions, queue);
       }
+      stopNext(queue, now, actions);
       return actions;
     }
 
@@ -393,9 +444,10 @@
           : ['starting', ''];
       }
       if (row === main && pending) {
-        return stopMain
-          ? ['stopping', 'still connecting; stopped once it connects']
-          : ['starting', ''];
+        if (stopMain) {
+          return ['stopping', 'still connecting; stopped once it connects'];
+        }
+        return ['starting', ''];
       }
       if (row.askedAt !== null || (starting && row !== main && !row.failed)) {
         return ['starting', ''];
@@ -423,7 +475,8 @@
         );
       } else {
         for (const r of all) {
-          if (r.stopAt === null || now - r.stopAt <= STOP_TIMEOUT_MS) continue;
+          const asked = r.askedOffAt;
+          if (asked === null || now - asked <= STOP_TIMEOUT_MS) continue;
           warnings.push(
             r.bytes === 0
               ? `${r.label} is stuck in OBS, sending nothing. Restart OBS to clear it.`

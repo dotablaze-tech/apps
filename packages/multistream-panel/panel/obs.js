@@ -17,6 +17,7 @@
     port = 4455,
     pollMs = 1000,
     timeoutMs = 3000,
+    followMs = 4500,
     Socket = WebSocket,
     now = Date.now,
   }) {
@@ -116,8 +117,13 @@
     function run(actions) {
       if (!ready) return;
       // A refused request is normal (already stopped); the next poll shows it.
-      for (const action of actions)
+      for (const action of actions) {
         requests[action.type](action).catch(() => {});
+        // Another output may be waiting for this one, and a stop that hangs
+        // sends no news. A hidden page's repeating timer may be slow; this one
+        // is not, being set anew from a socket message.
+        if (action.type === 'stopOutput') setTimeout(poll, followMs);
+      }
     }
 
     async function poll() {
@@ -158,6 +164,7 @@
         eventData.eventType === 'output_stopped'
       ) {
         panel.event('outputStopped', eventData.eventData.name, now());
+        setTimeout(poll, followMs / 6);
       }
       // Act on the news at once: a browser may slow the timer of a page that
       // has been hidden for a while, but not its socket.

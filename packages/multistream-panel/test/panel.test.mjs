@@ -252,7 +252,7 @@ test('an output that will not stop is called out', async (t) => {
   await ui.goLive();
   obs.deaf.add('Kick');
   ui.stopAll();
-  await ui.pass(12);
+  await ui.pass(14);
   assert.equal(ui.state('kick'), 'stopping');
   assert.match(ui.warnings(), /Kick did not stop\. Stop it in OBS now\./);
 });
@@ -995,4 +995,81 @@ test('the unconfirmed warning can be dismissed while all are live', async (t) =>
   assert.equal(ui.warnings(), '');
   assert.equal(ui.view().unconfirmed, false);
   assert.equal(obs.isLive('Kick'), true);
+});
+
+test('two live outputs are never being stopped at once', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.slow.add('YouTube').add('Kick');
+  ui.stopAll();
+  await ui.pass(1);
+  assert.deepEqual(obs.stopRequests, ['YouTube']);
+  assert.equal(obs.isLive('Twitch'), false, 'Twitch does not wait its turn');
+  obs.finishOutputStop('YouTube');
+  // Well inside the time a turn may take: the output going off is enough.
+  await ui.pass(2);
+  assert.equal(obs.stopRequests.at(-1), 'Kick');
+  obs.finishOutputStop('Kick');
+  await ui.pass(3);
+  assert.equal(obs.overlapped, false);
+  assert.equal(ui.states(), 'off off off');
+});
+
+test('a stop that hangs does not keep the next platform live', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('YouTube');
+  ui.stopAll();
+  await ui.pass(1);
+  assert.equal(obs.isLive('Twitch'), false);
+  assert.equal(obs.isLive('Kick'), true, 'waits its turn');
+  await ui.pass(6);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('a stop still waiting its turn survives a Twitch restart', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('YouTube');
+  ui.stopAll();
+  await ui.pass(1);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  await ui.pass(30);
+  assert.equal(obs.isLive('Kick'), true, 'not stopped while Twitch connects');
+  assert.doesNotMatch(ui.warnings(), /Kick did not stop/);
+  obs.release('Twitch');
+  await ui.pass(8);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('Start all withdraws a stop not yet sent', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('YouTube');
+  ui.stopAll();
+  await ui.pass(1);
+  obs.startFromObsButton();
+  ui.startAll();
+  await ui.pass(8);
+  assert.equal(obs.isLive('Kick'), true);
+  assert.equal(ui.state('kick'), 'live');
+});
+
+test('the next stop is sent even if the repeating timer is slow', async (t) => {
+  const obs = createObs();
+  obs.startFromObsButton();
+  obs.startFromAitumDock('YouTube');
+  obs.startFromAitumDock('Kick');
+  const ui = openPanel(obs, { pollMs: 600_000, followMs: 30 });
+  t.after(() => ui.close());
+  await ui.pass(1);
+  obs.deaf.add('YouTube');
+  ui.stopAll();
+  await ui.pass(1);
+  assert.equal(obs.isLive('Kick'), true);
+  ui.skip(5);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(obs.isLive('Kick'), false);
 });
