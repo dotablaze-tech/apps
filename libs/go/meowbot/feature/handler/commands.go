@@ -519,7 +519,8 @@ func sendErrorEmbed(
 	err error,
 ) {
 	util.Cfg.Logger.Error(title, "guildID", guildID, "error", err)
-	embed := formatSimpleEmbed(title, fmt.Sprintf("%s\n\n```%s```", message, err.Error()), 0xED4245) // red
+	// The error stays in the log: database errors name hosts, users and queries.
+	embed := formatSimpleEmbed(title, message, 0xED4245) // red
 	sendResponseEmbed(s, i, embed, guildID, context)
 }
 
