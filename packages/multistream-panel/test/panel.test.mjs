@@ -1073,3 +1073,18 @@ test('the next stop is sent even if the repeating timer is slow', async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(obs.isLive('Kick'), false);
 });
+
+test('a waiting Twitch row says why it waits', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  assert.equal(ui.detail('twitch'), '');
+  ui.startAll();
+  await ui.pass(1);
+  assert.equal(ui.state('twitch'), 'starting');
+  assert.equal(
+    ui.detail('twitch'),
+    'OBS was already connecting, so it was not asked again',
+  );
+});
