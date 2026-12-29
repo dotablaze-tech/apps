@@ -2,6 +2,7 @@
 // what the three RTMP servers really receive. Run: node e2e.mjs
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +40,7 @@ function publishing(name) {
 }
 const receiving = () => SERVERS.filter(publishing).join(' ') || 'nothing';
 
-function openPanel(graceMs = 60000) {
+function openPanel(graceMs = 60000, port) {
   const panel = createPanel({
     targets: [
       { id: 'youtube', label: 'YouTube', name: 'YouTube' },
@@ -47,7 +48,7 @@ function openPanel(graceMs = 60000) {
     ],
     graceMs,
   });
-  const client = connectObs({ panel, password: 'demo-password' });
+  const client = connectObs({ panel, password: 'demo-password', port });
   const view = () => panel.view(Date.now());
   return {
     client,
@@ -78,7 +79,47 @@ async function until(what, check, seconds = 40) {
   console.log(`  FAIL ${what}`);
   console.log(`       rows: ${JSON.stringify(current?.view().rows)}`);
   console.log(`       servers receiving: ${receiving()}`);
+  // The containers go with the run, so what OBS did is kept here.
+  try {
+    console.log(
+      docker(
+        'exec',
+        `${rig}-obs`,
+        'sh',
+        '-c',
+        'pidof obs || echo "OBS has exited"; tail -20 /tmp/obs.log',
+      ),
+    );
+  } catch {
+    console.log('       (the OBS container is not answering)');
+  }
   return false;
+}
+
+// A way to OBS that can be cut, so that contact is lost while OBS carries on.
+async function cuttable() {
+  const open = new Set();
+  let cut = false;
+  const server = createServer((from) => {
+    if (cut) return from.destroy();
+    const to = connect(4455, '127.0.0.1');
+    for (const socket of [from, to]) {
+      open.add(socket);
+      socket.on('error', () => {});
+      socket.on('close', () => (from.destroy(), to.destroy()));
+    }
+    from.pipe(to).pipe(from);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: server.address().port,
+    cut() {
+      cut = true;
+      for (const socket of open) socket.destroy();
+    },
+    restore: () => (cut = false),
+    close: () => server.close(),
+  };
 }
 
 // A second, plain obs-websocket caller for things done "by hand in OBS".
@@ -327,6 +368,96 @@ await scenario('a vertical output is stopped with Twitch', async (ui) => {
   );
   await byHand(ui, 'StopStream');
   await nothingLive(ui);
+});
+
+// Stop all leaves Kick connecting, then Twitch is started again while the
+// server is still slow to answer, and the old Kick gets through first.
+async function oldKickConnectsFirst(ui, startTwitch) {
+  docker('pause', `${rig}-kick`);
+  ui.startAll();
+  await until(
+    'rows live live starting',
+    () => ui.states() === 'live live starting',
+  );
+  ui.stopAll();
+  await until(
+    'Twitch and YouTube stopped',
+    () => !publishing('twitch') && ui.view().rows[1].state === 'off',
+    20,
+  );
+  await sleep(1000);
+  docker('pause', `${rig}-twitch`);
+  await startTwitch();
+  await sleep(2000);
+  docker('unpause', `${rig}-kick`);
+  await sleep(3000);
+  docker('unpause', `${rig}-twitch`);
+}
+
+await scenario(
+  'Start all while an old Kick is still connecting',
+  async (ui) => {
+    await oldKickConnectsFirst(ui, () => ui.startAll());
+    await until('all three rows live', () => ui.states() === 'live live live');
+    await until(
+      'all three servers receiving',
+      () => receiving() === 'twitch youtube kick',
+    );
+    await until('no warning', () => ui.view().warnings.length === 0, 1);
+    ui.stopAll();
+    await nothingLive(ui);
+  },
+);
+
+await scenario('Twitch restarted by hand beside an old Kick', async (ui) => {
+  await oldKickConnectsFirst(ui, () => byHand(ui, 'StartStream'));
+  await until(
+    'Twitch sends and Kick is stopped',
+    () => receiving() === 'twitch',
+  );
+  await until('rows live off off', () => ui.states() === 'live off off');
+});
+
+await scenario('Start all pressed twice while Twitch is slow', async (ui) => {
+  docker('pause', `${rig}-twitch`);
+  ui.startAll();
+  await sleep(3000);
+  ui.startAll();
+  await sleep(3000);
+  docker('unpause', `${rig}-twitch`);
+  await until('all three rows live', () => ui.states() === 'live live live');
+  await until(
+    'all three servers receiving',
+    () => receiving() === 'twitch youtube kick',
+  );
+  ui.stopAll();
+  await nothingLive(ui);
+});
+
+await scenario('a Stop all that never reaches OBS is dropped', async (ui) => {
+  ui.client.close();
+  const way = await cuttable();
+  const far = openPanel(undefined, way.port);
+  current = far;
+  await until('panel connects', () => far.view().connected);
+  await goLive(far);
+  way.cut();
+  far.stopAll();
+  await until('every row unknown', () => /^unknown/.test(far.states()), 15);
+  await sleep(130000);
+  way.restore();
+  await until('rows live again', () => far.states() === 'live live live');
+  await until('it says Stop all was not confirmed', () =>
+    far.view().warnings.includes('Stop all was not confirmed. Check OBS.'),
+  );
+  await sleep(10000);
+  await until(
+    'all three still receiving',
+    () => receiving() === 'twitch youtube kick',
+    1,
+  );
+  far.client.close();
+  way.close();
 });
 
 await scenario('OBS freezes, then dies', async (ui) => {
