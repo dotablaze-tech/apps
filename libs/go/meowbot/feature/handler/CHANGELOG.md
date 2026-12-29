@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.4](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.3...go-meowbot-feature-handler-1.0.4) (2026-12-29)
+
+### Dependency Updates
+
+* `go-meowbot-feature-db` updated to version `1.0.1`
+
+### Bug Fixes
+
+* **meowbot:** answer global /stats for someone without meows ([60cf8e8](https://github.com/dotablaze-tech/apps/commit/60cf8e819f62f3c220d0b141c2e1e3959336ab6f))
+* **meowbot:** keep database errors out of Discord replies ([3dda44e](https://github.com/dotablaze-tech/apps/commit/3dda44ed2d3c2b44cbf222b34f203af670a5db45))
+
 ## [1.0.3](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.2...go-meowbot-feature-handler-1.0.3) (2026-12-24)
 
 ### Bug Fixes
