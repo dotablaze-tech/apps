@@ -3,8 +3,10 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
@@ -73,4 +75,46 @@ func TestGetChannelForGuild_Found(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "chan-789", cid)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListQueriesReportIterationErrors(t *testing.T) {
+	lost := errors.New("connection lost")
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		query string
+		rows  *sqlmock.Rows
+		call  func(context.Context, *sql.DB) (int, error)
+	}{
+		"all users": {
+			query: `FROM users`,
+			rows:  sqlmock.NewRows([]string{"id", "username", "created_at"}).AddRow("u1", "ada", now).AddRow("u2", "bo", now),
+			call: func(ctx context.Context, conn *sql.DB) (int, error) {
+				users, err := GetAllUsers(ctx, conn)
+				return len(users), err
+			},
+		},
+		"a user's guilds": {
+			query: `FROM user_guild_stats`,
+			rows: sqlmock.NewRows([]string{"guild_id", "successful_meows", "failed_meows", "total_meows",
+				"current_streak", "highest_streak", "last_meow_at", "last_failed_meow_at"}).
+				AddRow("g1", 1, 0, 1, 1, 1, nil, nil).AddRow("g2", 1, 0, 1, 1, 1, nil, nil),
+			call: func(ctx context.Context, conn *sql.DB) (int, error) {
+				stats, err := GetUserPerGuildStats(ctx, conn, "u1")
+				return len(stats), err
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer func() { _ = mockDB.Close() }()
+			mock.ExpectQuery(tc.query).WillReturnRows(tc.rows.RowError(1, lost))
+
+			got, err := tc.call(context.Background(), mockDB)
+
+			require.ErrorIs(t, err, lost)
+			require.Zero(t, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

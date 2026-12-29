@@ -400,7 +400,10 @@ func GetAllUsers(ctx context.Context, db *sql.DB) ([]*User, error) {
 		}
 		users = append(users, &u)
 	}
-	return users, err
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate users: %w", err)
+	}
+	return users, nil
 }
 
 func GetAllGuilds(ctx context.Context, db *sql.DB) ([]*Guild, error) {
@@ -470,6 +473,9 @@ func GetUserPerGuildStats(ctx context.Context, db *sql.DB, userID string) ([]Use
 		}
 		s.UserID = userID
 		stats = append(stats, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate user guild stats: %w", err)
 	}
 
 	return stats, nil
