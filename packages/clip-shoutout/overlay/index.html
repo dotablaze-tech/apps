@@ -647,6 +647,8 @@
                 (p.clip ? clipMs(p.clip) + LOAD_GRACE_MS : NO_CLIP_CARD_MS) +
                 400;
               ctl.abort();
+              // Aborting does not wake a loop that is waiting for a clip list.
+              blank();
             } else if (p.type === 'stop' || p.type === '_hidden') {
               if (p.type === 'stop') pausedUntil = 0;
               ctl.abort();
