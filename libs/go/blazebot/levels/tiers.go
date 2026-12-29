@@ -51,12 +51,12 @@ func tierChanges(tiers []tier, stack bool, level int, held []string) (add, remov
 		}
 	}
 	for _, id := range want {
-		if !slices.Contains(held, id) {
+		if !slices.Contains(held, id) && !slices.Contains(add, id) {
 			add = append(add, id)
 		}
 	}
 	for _, t := range reached {
-		if !slices.Contains(want, t.RoleID) && slices.Contains(held, t.RoleID) {
+		if !slices.Contains(want, t.RoleID) && slices.Contains(held, t.RoleID) && !slices.Contains(remove, t.RoleID) {
 			remove = append(remove, t.RoleID)
 		}
 	}
