@@ -152,3 +152,12 @@ test('removes a clip that is still loading when a shoutout arrives', async () =>
   await page.advance(4000);
   assertEmpty(page, 'after the load grace period');
 });
+
+test('takes the finished clip down at once when a shoutout arrives during a refetch', async () => {
+  const page = await ready();
+  await answerReel(page, [clip('a')]);
+  await turn(page);
+  assert.notEqual(page.iframe(page.reel), null, 'still up while waiting');
+  await page.broadcast(shoutout('friend'));
+  assertEmpty(page, 'as soon as the shoutout arrives');
+});
