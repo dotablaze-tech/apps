@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/bwmarrin/discordgo"
 	"libs/go/meowbot/feature/db"
@@ -124,8 +126,10 @@ func handleStats(ctx context.Context, s *discordgo.Session, i *discordgo.Interac
 	}
 
 	stats, err := db.GetUserStats(ctx, db.DB, guildID, i.Member.User.ID)
-	if err != nil {
-		sendErrorEmbed(s, i, "❌ Failed to Fetch Stats", "Couldn't fetch your stats. You might not have any meows yet!", i.GuildID, "stats", err)
+	// The global query has no row for someone without meows; they get the same
+	// zeroes as the server scope.
+	if err != nil && !(guildID == nil && errors.Is(err, sql.ErrNoRows)) {
+		sendErrorEmbed(s, i, "❌ Failed to Fetch Stats", "Couldn't fetch your stats. Try again later.", i.GuildID, "stats", err)
 		return
 	}
 
