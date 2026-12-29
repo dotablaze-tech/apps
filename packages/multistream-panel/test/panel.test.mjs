@@ -928,3 +928,23 @@ test('a second Start all keeps its own announced start', async (t) => {
   assert.equal(stops(), before + 1);
   assert.equal(obs.isLive('Twitch'), false);
 });
+
+test('an output up while Twitch connects is warned about', async (t) => {
+  const { obs, ui } = await upBeforeTwitch(t);
+  assert.equal(
+    ui.warnings(),
+    'Twitch is still connecting. Kick is live without it.',
+  );
+  obs.release('Twitch');
+  await ui.pass(4);
+  assert.equal(ui.warnings(), '');
+});
+
+test('an output that stays up with Twitch off is warned about', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('Kick');
+  ui.stopAll();
+  await ui.pass(4);
+  assert.match(ui.warnings(), /Kick is live without Twitch\./);
+});

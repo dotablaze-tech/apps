@@ -435,6 +435,20 @@
             `Twitch was not live, so the panel stopped ${alert.names.join(', ')}.`,
           );
         }
+        // A stuck output sends nothing and has its own warning.
+        const alone = main.active
+          ? []
+          : [...rows, ...others]
+              .filter((r) => r.active && !(r.stopAt !== null && r.bytes === 0))
+              .map((r) => r.label);
+        if (alone.length) {
+          const are = alone.length > 1 ? 'are' : 'is';
+          warnings.push(
+            pending
+              ? `Twitch is still connecting. ${alone.join(', ')} ${are} live without it.`
+              : `${alone.join(', ')} ${are} live without Twitch.`,
+          );
+        }
         if (reconnectSince !== null && liveNames.length) {
           const left = Math.ceil((graceMs - (now - reconnectSince)) / 1000);
           warnings.push(
