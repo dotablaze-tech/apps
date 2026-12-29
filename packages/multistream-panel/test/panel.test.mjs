@@ -10,6 +10,13 @@ async function run(t, options) {
   return { obs, ui };
 }
 
+// Reconnecting runs on real timers, so wait for it rather than count ticks.
+async function regain(obs, ui) {
+  obs.frozen = false;
+  for (let i = 0; i < 20 && !ui.view().connected; i++) await ui.pass(1);
+  await ui.pass(6);
+}
+
 test('Start all brings up Twitch, then the others', async (t) => {
   const { obs, ui } = await run(t);
   assert.equal(ui.states(), 'off off off');
@@ -160,8 +167,7 @@ test('Stop all is still applied after contact is lost and found', async (t) => {
   ui.stopAll();
   await ui.pass(6);
   assert.equal(ui.states(), 'unknown unknown unknown');
-  obs.frozen = false;
-  await ui.pass(10);
+  await regain(obs, ui);
   for (const name of ['Twitch', 'YouTube', 'Kick']) {
     assert.equal(obs.isLive(name), false, name);
   }
@@ -747,4 +753,65 @@ test('an output up before Twitch is stopped if Twitch then fails', async (t) => 
   await ui.pass(3);
   assert.equal(obs.isLive('Kick'), false);
   assert.match(ui.warnings(), /the panel stopped Kick/);
+});
+
+// Live, then Stop all pressed into a connection that no longer delivers.
+async function lostStopAll(t, seconds) {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.frozen = true;
+  ui.stopAll();
+  await ui.pass(seconds);
+  await regain(obs, ui);
+  return { obs, ui };
+}
+
+test('a Stop all OBS never heard is dropped after two minutes without contact', async (t) => {
+  const { obs, ui } = await lostStopAll(t, 125);
+  for (const name of ['Twitch', 'YouTube', 'Kick']) {
+    assert.equal(obs.isLive(name), true, name);
+  }
+  assert.equal(ui.states(), 'live live live');
+  assert.equal(ui.warnings(), 'Stop all was not confirmed. Check OBS.');
+});
+
+test('a Stop all is still applied after a minute and a half without contact', async (t) => {
+  const { obs, ui } = await lostStopAll(t, 90);
+  assert.equal(obs.isLive('Twitch'), false);
+  assert.equal(ui.states(), 'off off off');
+  assert.equal(ui.warnings(), '');
+});
+
+for (const [button, press] of [
+  ['Start all', (ui) => ui.startAll()],
+  ['Stop all', (ui) => ui.stopAll()],
+]) {
+  test(`pressing ${button} clears the unconfirmed warning`, async (t) => {
+    const { ui } = await lostStopAll(t, 125);
+    press(ui);
+    // At once: Stop all would soon turn everything off, which also clears it.
+    assert.doesNotMatch(ui.warnings(), /not confirmed/);
+  });
+}
+
+test('the unconfirmed warning goes once every platform is seen off', async (t) => {
+  const { obs, ui } = await lostStopAll(t, 125);
+  assert.match(ui.warnings(), /not confirmed/);
+  obs.stopFromObsButton();
+  await ui.pass(4);
+  assert.equal(ui.states(), 'off off off');
+  assert.doesNotMatch(ui.warnings(), /not confirmed/);
+});
+
+test('no unconfirmed warning when all is off by the time contact returns', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.frozen = true;
+  ui.stopAll();
+  await ui.pass(125);
+  obs.main = { state: 'off', bytes: 0 };
+  obs.outputs.clear();
+  await regain(obs, ui);
+  assert.equal(ui.states(), 'off off off');
+  assert.equal(ui.warnings(), '');
 });
