@@ -679,3 +679,72 @@ test('a stuck platform replaced after its limit is not stopped again', async (t)
   await ui.pass(4);
   assert.equal(obs.isLive('Kick'), true);
 });
+
+test('Start all goes on when a cancelled platform connects before Twitch', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(35);
+  assert.equal(ui.view().canStart, true);
+  obs.server.Twitch = 'hold';
+  ui.startAll();
+  await ui.pass(3);
+  obs.release('Kick');
+  await ui.pass(3);
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(ui.states(), 'live live live');
+  assert.equal(ui.warnings(), '');
+});
+
+test('a cancelled platform is not stopped while Twitch is still connecting', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  ui.stopAll();
+  await ui.pass(13);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.release('Kick');
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), true);
+  assert.equal(ui.state('kick'), 'stopping');
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(ui.states(), 'live off off');
+});
+
+// Kick is already up, started from Aitum, while Twitch is still connecting.
+async function upBeforeTwitch(t) {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.startFromAitumDock('Kick');
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), true);
+  return { obs, ui };
+}
+
+test('Stop all leaves outputs until a connecting Twitch is up, then stops all', async (t) => {
+  const { obs, ui } = await upBeforeTwitch(t);
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), true);
+  assert.equal(ui.state('kick'), 'stopping');
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.isLive('Twitch'), false);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+test('an output up before Twitch is stopped if Twitch then fails', async (t) => {
+  const { obs, ui } = await upBeforeTwitch(t);
+  obs.drop('Twitch');
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.match(ui.warnings(), /the panel stopped Kick/);
+});
