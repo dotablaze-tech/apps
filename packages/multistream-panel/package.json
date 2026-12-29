@@ -1,0 +1,16 @@
+{
+  "name": "@dotablaze-tech/multistream-panel",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One OBS browser dock that starts and stops Twitch, YouTube and Kick and shows what is really live.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "nx": {
+    "name": "multistream-panel",
+    "tags": [
+      "type:widget"
+    ]
+  }
+}
