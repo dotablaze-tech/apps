@@ -815,3 +815,40 @@ test('no unconfirmed warning when all is off by the time contact returns', async
   assert.equal(ui.states(), 'off off off');
   assert.equal(ui.warnings(), '');
 });
+
+// Contact drops and returns; `during` happens in OBS while the panel cannot see.
+async function blink(obs, ui, during = () => {}) {
+  for (const socket of [...obs.sockets]) socket.close();
+  during();
+  await ui.pass(5);
+}
+
+test('a platform still connecting is remembered across a lost connection', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Kick = 'hold';
+  await ui.goLive();
+  await blink(obs, ui);
+  ui.stopAll();
+  await ui.pass(13);
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.release('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(obs.isLive('Twitch'), true);
+});
+
+test('a platform that did connect is not later taken for still connecting', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  // It drops while there is no contact, so no event ever reports it.
+  await blink(obs, ui, () => obs.outputs.delete('Kick'));
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(ui.state('kick'), 'off');
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.startFromAitumDock('Kick');
+  await ui.pass(4);
+  assert.equal(obs.isLive('Kick'), true);
+});
