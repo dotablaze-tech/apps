@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.2](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-api-1.0.1...go-meowbot-feature-api-1.0.2) (2026-12-29)
+
+### Bug Fixes
+
+* **meowbot:** answer 500 when a stats lookup fails ([9fd3491](https://github.com/dotablaze-tech/apps/commit/9fd349187e3267ccb292144be9b55598f0541f1b))
+
 ## [1.0.1](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-api-1.0.0...go-meowbot-feature-api-1.0.1) (2026-11-11)
 
 ### Bug Fixes
