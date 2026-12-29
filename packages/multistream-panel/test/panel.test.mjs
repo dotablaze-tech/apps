@@ -948,3 +948,40 @@ test('an output that stays up with Twitch off is warned about', async (t) => {
   await ui.pass(4);
   assert.match(ui.warnings(), /Kick is live without Twitch\./);
 });
+
+test('a connected Twitch that sends nothing yet does not hold the others', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'silent';
+  obs.startFromObsButton();
+  await ui.pass(2);
+  obs.startFromAitumDock('Kick');
+  await ui.pass(2);
+  // Twitch stays on, so only its having connected can free the others.
+  obs.ignoreStopMain = true;
+  ui.stopAll();
+  await ui.pass(3);
+  assert.equal(obs.isLive('Kick'), false);
+});
+
+// Driven directly: nothing may look at the panel during the gap, or the wait
+// for Kick would expire by itself.
+test('a dropped Stop all also forgets the platform it was waiting on', () => {
+  const panel = globalThis.MultistreamPanel.createPanel({
+    targets: [{ id: 'kick', label: 'Kick', name: 'Kick' }],
+  });
+  const on = (bytes) => ({ active: true, reconnecting: false, bytes });
+  const seen = (main, ...outputs) => ({
+    main,
+    outputs,
+    configured: [{ name: 'Kick', vertical: false }],
+  });
+  panel.update(seen({ active: false }), 0);
+  panel.startAll(1000);
+  assert.deepEqual(panel.update(seen(on(1000)), 2000), [
+    { type: 'startOutput', name: 'Kick' },
+  ]);
+  panel.stopAll(4000);
+  panel.disconnected();
+  const kick = { name: 'aitum_multi_output_Kick', service: true, ...on(10) };
+  assert.deepEqual(panel.update(seen(on(9000), kick), 200_000), []);
+});
