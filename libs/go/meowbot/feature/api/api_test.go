@@ -970,21 +970,27 @@ func TestStatsRoutersRejectOtherPaths(t *testing.T) {
 
 func TestStatsForAnUnknownIDAreNotFound(t *testing.T) {
 	srv := newTestServer(t, &fakeDB{}, nil)
-	for path, route := range map[string]http.HandlerFunc{
-		"/guilds/unknown/stats": srv.guildStatsRouter,
-		"/users/unknown/stats":  srv.userStatsRouter,
+	for _, tt := range []struct {
+		path, body string
+		route      http.HandlerFunc
+	}{
+		{"/guilds/unknown/stats", `{"error":"guild not found"}`, srv.guildStatsRouter},
+		{"/users/unknown/stats", `{"error":"user not found"}`, srv.userStatsRouter},
 	} {
-		t.Run(path, func(t *testing.T) {
+		t.Run(tt.path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			route(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			tt.route(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
 			if rec.Code != http.StatusNotFound {
 				t.Errorf("status = %d, want 404", rec.Code)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); got != tt.body {
+				t.Errorf("body = %s, want %s", got, tt.body)
 			}
 		})
 	}
 }
 
-func TestStatsLookupFailureIsAnError(t *testing.T) {
+func TestStatsLookupFailureIsAServerError(t *testing.T) {
 	srv := newTestServer(t, &fakeDB{failGetGuild: true, failGetUser: true}, nil)
 	for path, route := range map[string]http.HandlerFunc{
 		"/guilds/guild-42/stats": srv.guildStatsRouter,
@@ -993,8 +999,11 @@ func TestStatsLookupFailureIsAnError(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			route(rec, httptest.NewRequest(http.MethodGet, path, nil))
-			if rec.Code < 400 {
-				t.Errorf("status = %d, want an error status", rec.Code)
+			if rec.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", rec.Code)
+			}
+			if got, want := strings.TrimSpace(rec.Body.String()), `{"error":"internal error"}`; got != want {
+				t.Errorf("body = %s, want %s", got, want)
 			}
 		})
 	}

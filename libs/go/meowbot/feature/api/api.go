@@ -152,8 +152,12 @@ func (s *Server) guildStatsRouter(w http.ResponseWriter, r *http.Request) {
 func (s *Server) guildStatsHandler(w http.ResponseWriter, r *http.Request, guildID string) {
 	ctx := r.Context()
 	streak, err := db.GetGuildStats(ctx, s.DB, guildID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		s.writeError(w, http.StatusNotFound, "guild not found", err)
+		return
+	}
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "internal error", err)
 		return
 	}
 
@@ -171,8 +175,12 @@ func (s *Server) userStatsRouter(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) userStatsHandler(w http.ResponseWriter, r *http.Request, userID string) {
 	stats, err := db.GetUserGlobalStats(r.Context(), s.DB, userID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		s.writeError(w, http.StatusNotFound, "user not found", err)
+		return
+	}
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "internal error", err)
 		return
 	}
 
