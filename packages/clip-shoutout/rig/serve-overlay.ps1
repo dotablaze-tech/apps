@@ -1,5 +1,5 @@
 # Fallback static server for overlay/, used only if Streamer.bot's HTTP Server folder mapping
-# does not serve the page (see RUNBOOK.md). Serves http://127.0.0.1:7475/clipso/ from the
+# does not serve the page (see README.md). Serves http://127.0.0.1:<Port>/clipso/ from the
 # overlay folder next to this script. Binding 127.0.0.1 needs no admin rights or urlacl.
 #   powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File serve-overlay.ps1
 param([int]$Port = 7475, [string]$Root = (Join-Path $PSScriptRoot '..\overlay'))

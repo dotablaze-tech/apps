@@ -29,8 +29,9 @@ Twitch ──> Streamer.bot (C# actions) ──WebsocketBroadcastJson──> ws:
   `parent=absolute` with `frame-ancestors https://absolute` (https only), so a
   local file cannot embed clips.
 - Streamer.bot 1.0's HTTP Server can map a URL path to a folder, so the page
-  is served by the program that is already running. Nothing new starts with
-  Windows, and the page holds no secrets.
+  is served by the program that is already running. The fallback in setup step 3,
+  which the live rig uses, does add a task that starts at log on. The page holds
+  no secrets either way.
 - OBS launches CEF with `--autoplay-policy=no-user-gesture-required`
   (obs-browser `browser-app.cpp`), so the clip starts with sound and no click.
 - Twitch's embed only autoplays, and keeps playing, while its iframe is fully
@@ -129,6 +130,7 @@ Streamer.bot's `data/` folder (with Streamer.bot closed or right after Save).
    Streamer.bot log shows `[ClipShoutout] official shoutout ... not accepted`.
 3. `!so` from a non-mod account: nothing happens.
 4. `!stop` while a clip plays: it hides at once and any queued shoutouts are dropped.
+   On the BRB reel, `!stop` skips to the next clip; it does not hide the reel.
 5. Raid: a real test raid from an alt account (or Streamer.bot's own trigger
    test if the Raid trigger's right-click menu offers one). The card reads
    `Raid! N incoming` and the chat line thanks the raider.
@@ -168,6 +170,15 @@ in the scene collection that is actually live.
 - Twitch's mature-content gate inside OBS (see Known risks).
 - The C# log lines behind `shoutout-history.ps1` had not been compiled in Streamer.bot when last
   checked (2026-12-07).
+
+## Known bugs
+
+- With the Chat Message trigger there is no cooldown on `!so`. The 5 second one in
+  `streamerbot/SETUP.md` exists only when the commands are used.
+- A second `!so` for a channel that is already showing or queued is ignored by the
+  shoutout, but still lengthens the reel's pause, so the reel comes back late.
+- The reel forgets its pause when it reloads. If the BRB scene becomes active while a
+  shoutout plays, the refresh can start the reel over it.
 
 ## Known risks
 
