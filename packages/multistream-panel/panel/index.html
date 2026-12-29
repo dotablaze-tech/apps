@@ -130,6 +130,11 @@
       form button {
         background: #3a3d48;
       }
+      #dismiss {
+        width: 100%;
+        margin-top: 8px;
+        background: #3a3d48;
+      }
     </style>
   </head>
   <body>
@@ -138,6 +143,7 @@
       <button id="stop" type="button" disabled>Stop all</button>
     </div>
     <div id="warnings" role="alert"></div>
+    <button id="dismiss" type="button" hidden>I have checked OBS</button>
     <ul id="rows"></ul>
     <form id="signin" hidden>
       <label for="password">OBS WebSocket password</label>

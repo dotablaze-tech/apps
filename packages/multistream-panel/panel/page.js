@@ -60,11 +60,16 @@
         return item;
       }),
     );
+    el('dismiss').hidden = !view.unconfirmed;
     el('signin').hidden = view.connected;
   }
 
   el('start').onclick = () => obs.run(panel.startAll(Date.now()));
   el('stop').onclick = () => obs.run(panel.stopAll(Date.now()));
+  el('dismiss').onclick = () => {
+    panel.dismiss();
+    render();
+  };
   el('signin').onsubmit = (e) => {
     e.preventDefault();
     localStorage.setItem(PASSWORD_KEY, el('password').value);

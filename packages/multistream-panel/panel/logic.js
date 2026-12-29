@@ -472,6 +472,7 @@
         connected,
         rows: shown,
         warnings,
+        unconfirmed: connected && unconfirmed,
         canStart:
           connected &&
           !starting &&
@@ -482,7 +483,11 @@
       };
     }
 
-    return { update, startAll, stopAll, event, disconnected, view };
+    // All platforms may be live, with Start all disabled, so the warning needs a
+    // way out other than Stop all.
+    const dismiss = () => (unconfirmed = false);
+
+    return { update, startAll, stopAll, dismiss, event, disconnected, view };
   }
 
   globalThis.MultistreamPanel = { ...globalThis.MultistreamPanel, createPanel };

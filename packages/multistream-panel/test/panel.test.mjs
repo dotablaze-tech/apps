@@ -985,3 +985,14 @@ test('a dropped Stop all also forgets the platform it was waiting on', () => {
   const kick = { name: 'aitum_multi_output_Kick', service: true, ...on(10) };
   assert.deepEqual(panel.update(seen(on(9000), kick), 200_000), []);
 });
+
+test('the unconfirmed warning can be dismissed while all are live', async (t) => {
+  const { obs, ui } = await lostStopAll(t, 125);
+  assert.equal(ui.view().canStart, false);
+  assert.equal(ui.view().unconfirmed, true);
+  ui.dismiss();
+  await ui.pass(2);
+  assert.equal(ui.warnings(), '');
+  assert.equal(ui.view().unconfirmed, false);
+  assert.equal(obs.isLive('Kick'), true);
+});
