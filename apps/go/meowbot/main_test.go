@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"libs/go/meowbot/feature/db"
 	"libs/go/meowbot/util"
 	"net/http"
 	"net/http/httptest"
@@ -10,14 +11,33 @@ import (
 )
 
 func TestRunWithInvalidBotToken(t *testing.T) {
-	cfg := util.AppConfig{
-		BotToken: "",
-		ApiPort:  "0",
+	// Run takes its database from util.Cfg, not its argument, so the developer's
+	// own has to be replaced there.
+	discord := newFakeDiscord(t, &fakeDiscord{refuse: "/gateway"})
+	database := newFakePostgres(t)
+	fake, err := url.Parse(discord.url)
+	if err != nil {
+		t.Fatal(err)
 	}
+	prevCfg, prevDB, prevTransport := util.Cfg, db.DB, http.DefaultTransport
+	t.Cleanup(func() {
+		_ = db.CloseDB()
+		db.DB, http.DefaultTransport = prevDB, prevTransport
+		util.Cfg.DatabaseURL, util.Cfg.DatabaseUser, util.Cfg.DatabasePassword = prevCfg.DatabaseURL, prevCfg.DatabaseUser, prevCfg.DatabasePassword
+		util.Cfg.DatabaseHost, util.Cfg.DatabasePort, util.Cfg.DatabaseName = prevCfg.DatabaseHost, prevCfg.DatabasePort, prevCfg.DatabaseName
+	})
+	util.Cfg.DatabaseURL, util.Cfg.DatabaseUser, util.Cfg.DatabasePassword = "set", "meower", "unused"
+	util.Cfg.DatabaseHost, util.Cfg.DatabasePort, util.Cfg.DatabaseName = "127.0.0.1", database.port, "meows"
+	// Not restored: the API server's goroutine reads it and may outlive the test.
+	util.Cfg.ApiPort = "0"
+	t.Setenv("PGSSLMODE", "disable")
+	http.DefaultTransport = onlyFake{fake, prevTransport}
 
-	err := Run(context.Background(), cfg)
-	if err == nil {
+	if err := Run(context.Background(), util.AppConfig{BotToken: ""}); err == nil {
 		t.Error("Expected error due to empty bot token, got nil")
+	}
+	if !database.seen.has("user\x00meower\x00") || !discord.requests.has("/gateway") {
+		t.Errorf("want the fakes used, got %q and %q", database.seen.all(), discord.requests.all())
 	}
 }
 
