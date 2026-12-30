@@ -133,3 +133,29 @@ func TestGetLeaderboardRefusesUnknownMetrics(t *testing.T) {
 	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestGetUserStatsAcrossGuilds(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = mockDB.Close() }()
+	meow := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	failed := meow.Add(time.Hour)
+
+	// Rows are read by position, so the order of the whole select list matters.
+	mock.ExpectQuery(`SELECT '' AS guild_id, user_id, ` +
+		`COALESCE\(SUM\(successful_meows\),0\) AS successful_meows, ` +
+		`COALESCE\(SUM\(failed_meows\),0\) AS failed_meows, ` +
+		`COALESCE\(SUM\(total_meows\),0\) AS total_meows, ` +
+		`COALESCE\(MAX\(current_streak\),0\) AS current_streak, ` +
+		`COALESCE\(MAX\(highest_streak\),0\) AS highest_streak, ` +
+		`MAX\(last_meow_at\) AS last_meow_at, MAX\(last_failed_meow_at\) AS last_failed_meow_at ` +
+		`FROM user_guild_stats WHERE user_id = \$1 GROUP BY user_id`).
+		WithArgs("u1").
+		WillReturnRows(sqlmock.NewRows(make([]string, 9)).AddRow("", "u1", 7, 2, 9, 3, 5, meow, failed))
+
+	got, err := GetUserStats(context.Background(), mockDB, nil, "u1")
+	require.NoError(t, err)
+	require.Equal(t, UserGuildStats{UserID: "u1", SuccessfulMeows: 7, FailedMeows: 2, TotalMeows: 9,
+		CurrentStreak: 3, HighestStreak: 5, LastMeowAt: &meow, LastFailedMeowAt: &failed}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
