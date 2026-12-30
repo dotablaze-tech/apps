@@ -118,3 +118,18 @@ func TestListQueriesReportIterationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestGetLeaderboardRefusesUnknownMetrics(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = mockDB.Close() }()
+
+	// No query is expected, so sending one fails with a different error.
+	for _, metric := range []string{"", "highest_streak", "Total_Meows", "total_meows) AS value, (SELECT 1"} {
+		entries, total, err := GetLeaderboard(context.Background(), mockDB, nil, metric, 5, 0)
+		require.ErrorContains(t, err, "invalid leaderboard metric", "metric %q", metric)
+		require.Empty(t, entries)
+		require.Zero(t, total)
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}

@@ -488,6 +488,13 @@ func GetLeaderboard(
 	metric string, // "total_meows", "successful_meows", or "failed_meows"
 	limit, offset int,
 ) ([]LeaderboardEntry, int, error) {
+	// The metric becomes part of the SQL, so only known columns may pass.
+	switch metric {
+	case "total_meows", "successful_meows", "failed_meows":
+	default:
+		return nil, 0, fmt.Errorf("invalid leaderboard metric: %q", metric)
+	}
+
 	var (
 		query      string
 		countQuery string
