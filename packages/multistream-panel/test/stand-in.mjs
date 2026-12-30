@@ -37,6 +37,7 @@ export function createObs({ password = 'stand-in-password' } = {}) {
     stopRequests: [], // platforms named in StopOutput, in order
     overlapped: false, // a second was told to stop before the first was done
     connections: [], // the address of every connection attempt
+    greeted: new Set(), // sockets asked for the password that have not answered
     frozen: false,
     log: [],
     sockets: new Set(),
@@ -266,14 +267,16 @@ export function createObs({ password = 'stand-in-password' } = {}) {
 
     deliver(message) {
       queueMicrotask(() => {
-        if (this.open && !obs.frozen)
-          this.onmessage?.({ data: JSON.stringify(message) });
+        if (!this.open || obs.frozen) return;
+        if (message.op === 0) obs.greeted.add(this);
+        this.onmessage?.({ data: JSON.stringify(message) });
       });
     }
 
     send(raw) {
       const { op, d } = JSON.parse(raw);
       if (op === 1) {
+        obs.greeted.delete(this);
         const right = hash(hash(password + this.salt) + 'challenge');
         if (d.authentication !== right) return this.close(4009);
         return this.deliver({ op: 2, d: {} });
@@ -296,6 +299,7 @@ export function createObs({ password = 'stand-in-password' } = {}) {
       if (!this.open) return;
       this.open = false;
       obs.sockets.delete(this);
+      obs.greeted.delete(this);
       queueMicrotask(() => this.onclose?.({ code }));
     }
   };
@@ -342,7 +346,10 @@ export function openPanel(
     async pass(seconds = 1) {
       for (let i = 0; i < seconds; i++) {
         clock += 1000;
-        for (let j = 0; j < 4; j++) await tick();
+        do {
+          for (let j = 0; j < 4; j++) await tick();
+          // The password is hashed on another thread, which these ticks do not wait for.
+        } while (obs.greeted.size);
       }
     },
     async goLive() {
