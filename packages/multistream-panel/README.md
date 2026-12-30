@@ -201,7 +201,8 @@ lost contact into "off".
 - **Start all** starts Twitch, and the others only after Twitch is sending.
 - **Stop all** stops all three. While a platform is still connecting it holds
   Twitch back for up to 10 s (see "stuck output" below).
-- **It stops Aitum's outputs one at a time** (see the crash below): the next
+- **It stops Aitum Multistream's outputs one at a time** (see the crash below;
+  Aitum Vertical's are still stopped at once): the next
   follows when the first is off, or after 4 s if that one hangs. Twitch's own
   stop does not wait.
 - **Whenever OBS's main stream is off or stopping, it stops every other
@@ -222,7 +223,7 @@ the dock running. Start OBS with the dock closed for those.
 ## What it cannot do
 
 - Nothing is guarded while the dock is not running, or without contact.
-- **OBS can crash when two Aitum outputs stop at once.**
+- **OBS may crash when two Aitum Multistream outputs stop at once.**
   - Known: Aitum Multistream 1.1.0 changes a list shared by its outputs, without
     a lock, as each one stops, and OBS does that on each output's own thread.
     With two stop requests sent together, the rig's OBS segfaulted once in 95
