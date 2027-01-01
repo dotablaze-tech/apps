@@ -62,6 +62,7 @@ Two rules:
 ### 1. Get ready, with nothing streaming
 
 1. **Write down how each of these is now**, so that you can put it back:
+   - the names of Aitum Multistream's outputs, as they were before setup;
    - Aitum Multistream's Kick output: its server address and its stream key;
    - the stream key in Aitum's YouTube output;
    - Aitum Vertical's "Start and stop streaming when main OBS starts and stops
@@ -162,29 +163,35 @@ what you pressed last.
 Do not press **Start Streaming** to check anything here. Once test mode is off,
 that button goes live in public.
 
-1. Open **Docks > Custom Browser Docks** and delete `Multistream`.
-2. Restart OBS. Closing the dock alone does not stop it.
-3. Open **Settings > Stream**.
-4. **A:** untick **Enable Bandwidth Test Mode**, then press **OK**.
-5. **A:** open **Settings > Stream** again and check that the box is unticked.
+1. Remove the OBS password saved in the dock, before you delete it: deleting
+   the dock does not remove it. In **Tools > WebSocket Server Settings**, untick
+   the server and press **OK**. The dock shows a password box. Leave it empty
+   and press **Connect**.
+2. Open **Docks > Custom Browser Docks** and delete `Multistream`.
+3. Restart OBS. Closing the dock alone does not stop it.
+4. Open **Settings > Stream**.
+5. **A:** untick **Enable Bandwidth Test Mode**, then press **OK**.
+6. **A:** open **Settings > Stream** again and check that the box is unticked.
    Press **Cancel**.
-6. **B:** delete `?bandwidthtest=true` from the end of the key, then press
+7. **B:** delete `?bandwidthtest=true` from the end of the key, then press
    **OK**.
-7. **B:** open **Settings > Stream** again, press **Show** and check that the key
+8. **B:** open **Settings > Stream** again, press **Show** and check that the key
    no longer ends in `?bandwidthtest=true`. Press **Hide**, then **Cancel**.
 
 Then put everything else back the way you wrote it down:
 
-8. Add the Kick output to Aitum again, with its server address and stream key.
-9. Put the old stream key back in Aitum's YouTube output.
-10. Aitum Vertical's "start with main stream" box.
-11. **Settings > Stream**, **Enhanced Broadcasting**.
-12. **Settings > General**, the confirmation box.
-13. **Tools > WebSocket Server Settings**: disable it again if it was off.
-14. YouTube's visibility.
+9. Add the Kick output to Aitum again, with its server address and stream key.
+10. Put the old stream key back in Aitum's YouTube output.
+11. Aitum Vertical's "start with main stream" box.
+12. **Settings > Stream**, **Enhanced Broadcasting**.
+13. **Settings > General**, the confirmation box.
+14. **Tools > WebSocket Server Settings**: enable or disable it as it was before.
+15. YouTube's visibility.
+16. Remove the output names this setup gave Aitum Multistream: give its
+    outputs the names you wrote down, or delete the ones you added.
 
 While test mode is on, nobody can see your Twitch stream, so do not skip steps
-3 to 7.
+4 to 8.
 
 The panel never starts or stops a recording. OBS's own "Automatically record
 when streaming" setting still applies: the recording ends when you stop the
@@ -205,6 +212,10 @@ lost contact into "off".
   Aitum Vertical's are still stopped at once): the next
   follows when the first is off, or after 4 s if that one hangs. Twitch's own
   stop does not wait.
+- A stop that has to wait for Twitch to finish connecting is kept, however
+  often Twitch is started again, and sent once Twitch has connected or failed.
+  Until then a red warning names the output and says **not** to stop it in OBS:
+  that can leave the new Twitch stream sending nothing. Start all withdraws it.
 - **Whenever OBS's main stream is off or stopping, it stops every other
   streaming output**, including Aitum Vertical's, and shows a red warning. It
   does not matter how Twitch stopped: the OBS button, a hotkey or a dropped
