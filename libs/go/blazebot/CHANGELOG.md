@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.7.1](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.7.0...go-blazebot-0.7.1) (2027-01-01)
+
+### Bug Fixes
+
+* **blazebot:** change a role shared by two tiers only once ([0257387](https://github.com/dotablaze-tech/apps/commit/02573872161b0d8f87e25846c421a545e956e648))
+
 ## [0.7.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.6.1...go-blazebot-0.7.0) (2026-12-24)
 
 ### Features
