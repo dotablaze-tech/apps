@@ -2,6 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Twitch.Common.Models.Api
 {
@@ -61,8 +66,30 @@ public class FakeCph
     public void LogWarn(string line) => Log.Add(line);
 }
 
+// Answers the label lookup the way Twitch does.
+public class FakeTwitch : HttpMessageHandler
+{
+    public static Dictionary<string, string> Labels = new Dictionary<string, string>();
+    public static bool Down;
+    public static int EmptyAnswers;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (Down) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        if (EmptyAnswers-- > 0) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"data\":{}}") };
+        string query = (string)Newtonsoft.Json.Linq.JObject.Parse(await request.Content.ReadAsStringAsync())["query"];
+        var clips = Regex.Matches(query, "(c\\d+):clip\\(slug:\"([^\"]+)\"\\)");
+        if (clips.Count == 0 || clips.Count > 15) return new HttpResponseMessage(HttpStatusCode.BadRequest);
+        var answers = clips.Select(m => $"\"{m.Groups[1].Value}\":{{\"contentClassificationLabels\":["
+            + (Labels.TryGetValue(m.Groups[2].Value, out string label) ? $"{{\"id\":\"{label}\"}}" : "") + "]}");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"data\":{" + string.Join(",", answers) + "}}") };
+    }
+}
+
 public partial class CPHInline
 {
+    static CPHInline() { Web = new HttpClient(new FakeTwitch()); }
+
     public FakeCph CPH = new FakeCph();
     public Dictionary<string, object> args => CPH.Args;
 }

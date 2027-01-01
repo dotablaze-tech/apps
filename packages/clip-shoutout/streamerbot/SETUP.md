@@ -44,7 +44,7 @@ then **Compile** (must report success) and **Save and Compile**.
 
 Leave each action enabled and on the default queue. If Find Refs misses one,
 add it by hand in the code window's References tab: `Newtonsoft.Json.dll` from
-the Streamer.bot folder, and the assembly that holds `Twitch.Common.Models.Api`
+the Streamer.bot folder, `System.Net.Http.dll` from the .NET Framework folder (the shoutout only), and the assembly that holds `Twitch.Common.Models.Api`
 (the compile error names it).
 
 The actions also accept **Twitch > Chat > Chat Message** as the trigger in place of the
