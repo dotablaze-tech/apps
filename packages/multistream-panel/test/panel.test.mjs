@@ -254,7 +254,10 @@ test('an output that will not stop is called out', async (t) => {
   ui.stopAll();
   await ui.pass(14);
   assert.equal(ui.state('kick'), 'stopping');
-  assert.match(ui.warnings(), /Kick did not stop\. Stop it in OBS now\./);
+  assert.match(
+    ui.warnings(),
+    /Kick did not stop\. Stop it in OBS now, one output at a time\./,
+  );
 });
 
 for (const [how, lose] of [
@@ -1088,4 +1091,54 @@ test('a waiting Twitch row says why it waits', async (t) => {
     ui.detail('twitch'),
     'OBS was already connecting, so it was not asked again',
   );
+});
+
+// Twitch dropped and started again in OBS, over and over, never connecting.
+async function restartTwitch(obs, ui, times) {
+  for (let i = 0; i < times; i++) {
+    await ui.pass(50);
+    obs.drop('Twitch');
+    obs.startFromObsButton();
+    await ui.pass(1);
+  }
+}
+
+const QUEUED =
+  /Kick still on\. The panel stops it once Twitch has connected or failed\. Do not stop it in OBS now\./;
+
+test('a stop held by Twitch restarts says to leave it, then is sent', async (t) => {
+  const { obs, ui } = await run(t);
+  await ui.goLive();
+  obs.deaf.add('YouTube');
+  ui.stopAll();
+  await ui.pass(1);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  await restartTwitch(obs, ui, 4);
+  assert.match(ui.warnings(), QUEUED);
+  assert.match(ui.warnings(), /YouTube did not stop\. Do not stop it in OBS/);
+  assert.doesNotMatch(ui.warnings(), /Stop it in OBS now/);
+  obs.release('Twitch');
+  await ui.pass(8);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(obs.wedged, false);
+  assert.doesNotMatch(ui.warnings(), QUEUED);
+  assert.match(ui.warnings(), /YouTube did not stop\. Stop it in OBS now/);
+});
+
+test('a Stop all pressed while Twitch connects is not forgotten by its restarts', async (t) => {
+  const { obs, ui } = await run(t);
+  obs.server.Twitch = 'hold';
+  obs.startFromObsButton();
+  obs.startFromAitumDock('Kick');
+  await ui.pass(2);
+  ui.stopAll();
+  await ui.pass(1);
+  assert.match(ui.warnings(), QUEUED);
+  await restartTwitch(obs, ui, 4);
+  assert.match(ui.warnings(), QUEUED);
+  obs.release('Twitch');
+  await ui.pass(6);
+  assert.equal(obs.isLive('Kick'), false);
+  assert.equal(obs.isLive('Twitch'), true);
 });

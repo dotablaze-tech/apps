@@ -142,6 +142,8 @@
       if (pending && now - pending.at > limit) pending = null;
       for (const row of rows) {
         if (row.openAt === null || now - row.openAt <= CONNECT_MS) continue;
+        // One that is on, and only waits for Twitch, is still to be stopped.
+        if (row.active && row.cancelled) continue;
         row.openAt = null;
         row.cancelled = false;
       }
@@ -480,13 +482,30 @@
           'No contact with OBS. Anything that was live may still be live: check OBS.',
         );
       } else {
+        // A stop by hand while Twitch connects leaves Twitch sending nothing.
+        const held = connecting();
         for (const r of all) {
           const asked = r.askedOffAt;
           if (asked === null || now - asked <= STOP_TIMEOUT_MS) continue;
+          const advice = held
+            ? 'Do not stop it in OBS while Twitch is connecting.'
+            : 'Stop it in OBS now, one output at a time.';
           warnings.push(
             r.bytes === 0
               ? `${r.label} is stuck in OBS, sending nothing. Restart OBS to clear it.`
-              : `${r.label} did not stop. Stop it in OBS now.`,
+              : `${r.label} did not stop. ${advice}`,
+          );
+        }
+        // Not yet asked of OBS: sent as soon as Twitch is no longer connecting.
+        const queued = [...rows, ...others]
+          .filter((r) => held && r.active && r.askedOffAt === null)
+          .filter((r) => r.cancelled || r.stopAt !== null)
+          .map((r) => r.label);
+        if (queued.length) {
+          const them = queued.length > 1 ? 'them' : 'it';
+          warnings.push(
+            `${queued.join(', ')} still on. The panel stops ${them} once Twitch has ` +
+              `connected or failed. Do not stop ${them} in OBS now.`,
           );
         }
         if (alert) {
