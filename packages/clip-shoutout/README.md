@@ -174,8 +174,6 @@ in the scene collection that is actually live.
 
 ## Known bugs
 
-- With the Chat Message trigger there is no cooldown on `!so`. The 5 second one in
-  `streamerbot/SETUP.md` exists only when the commands are used.
 - A second `!so` for a channel that is already showing or queued is ignored by the
   shoutout, but still lengthens the reel's pause, so the reel comes back late.
 - A shoutout that waits because its source is hidden can outlast the reel's pause, so the

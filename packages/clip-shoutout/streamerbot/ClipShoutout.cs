@@ -14,13 +14,17 @@ public class CPHInline
     const int RecentDays = 90;
     const int ClipPool = 40;
     const double MinClipSeconds = 5;
+    static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(5);
     static readonly Random Rng = new Random();
+    static readonly object CooldownLock = new object();
+    static DateTime lastCommandUtc = DateTime.MinValue;
 
     public bool Execute()
     {
         bool isCommand = args.ContainsKey("command");
         string login, userId;
         string chatTarget = null;
+        int viewers = 0;
 
         // Installed on the Chat Message trigger so no Streamer.bot command has to exist:
         // every chat line arrives here and anything that is not !so / !shoutout is ignored.
@@ -42,7 +46,7 @@ public class CPHInline
             CPH.TryGetArg("broadcastUserId", out string broadcasterId);
             // Command permissions are left open in the UI and enforced here, so no
             // Streamer.bot user group has to be maintained.
-            if (!isMod && callerId != broadcasterId)
+            if (!isMod && (string.IsNullOrEmpty(callerId) || callerId != broadcasterId))
                 return false;
 
             string input = chatTarget;
@@ -62,12 +66,20 @@ public class CPHInline
                 CPH.SendMessage($"Could not find a Twitch channel called {login}.", true, true);
                 return false;
             }
+            // After the lookup, so a mistyped name does not block the corrected one.
+            if (!StartCooldown())
+            {
+                CPH.LogInfo($"[ClipShoutout] !so for {login} ignored: cooldown");
+                return false;
+            }
             userId = found.UserId;
         }
         else
         {
             CPH.TryGetArg("userName", out login);
             CPH.TryGetArg("userId", out userId);
+            // Read before the user lookup below, which may overwrite the raid's arguments.
+            CPH.TryGetArg("viewers", out viewers);
             if (string.IsNullOrEmpty(userId))
                 return false;
         }
@@ -78,7 +90,6 @@ public class CPHInline
         string display = info?.UserName ?? login;
         login = info?.UserLogin ?? login;
         string game = info?.Game ?? "";
-        CPH.TryGetArg("viewers", out int viewers);
 
         string playing = game.Length > 0 ? $" They were last playing {game}." : "";
         CPH.SendMessage(isCommand
@@ -114,6 +125,18 @@ public class CPHInline
 
         CPH.WebsocketBroadcastJson(payload.ToString(Formatting.None));
         return true;
+    }
+
+    static bool StartCooldown()
+    {
+        lock (CooldownLock)
+        {
+            DateTime now = DateTime.UtcNow;
+            // Absolute, so a clock set back cannot block !so until it catches up.
+            if ((now - lastCommandUtc).Duration() < Cooldown) return false;
+            lastCommandUtc = now;
+            return true;
+        }
     }
 
     ClipData PickClip(string userId)
