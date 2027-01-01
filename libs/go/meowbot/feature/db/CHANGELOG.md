@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.2](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-db-1.0.1...go-meowbot-feature-db-1.0.2) (2027-01-01)
+
+### Bug Fixes
+
+* **meowbot:** refuse unknown leaderboard columns ([b21940f](https://github.com/dotablaze-tech/apps/commit/b21940fd1bd76865e63d43a9bfa19b3ee7f6f21a))
+
 ## [1.0.1](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-db-1.0.0...go-meowbot-feature-db-1.0.1) (2026-12-29)
 
 ### Bug Fixes
