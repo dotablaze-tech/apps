@@ -57,8 +57,8 @@ command (or command cooldown) exists.
   incoming raid: looks the channel up, posts the chat line (bot account, falls
   back to broadcaster), sends Twitch's official shoutout (Twitch rejects it when
   offline or on cooldown, 2 min global and 60 min per channel; that is logged as
-  a warning and everything else still runs), picks a random clip from the last
-  90 days (falls back to all-time top), then broadcasts:
+  a warning and everything else still runs), picks a clip (see
+  "How the clip is chosen" in ../README.md), then broadcasts:
   `{"kind":"dz.clip","type":"shoutout","reason":"so|raid","viewers":n,"user":{login,display,avatar,game},"clip":{id,title,duration,creator,views}|null}`
 - **Clip Shoutout - Stop**, on `!stop` from a mod or the broadcaster: broadcasts
   `{"kind":"dz.clip","type":"stop"}`. The overlay hides the clip and drops the queue.
@@ -78,7 +78,8 @@ subscribed to `General.Custom`.
 `TimeSpan` overload. In all of these `isFeatured` defaults to **true**, so the
 code passes `null` to get all clips.
 `TwitchGetExtendedUserInfoByLogin(string)` / `TwitchGetExtendedUserInfoById(string)`
-(`UserId`, `UserLogin`, `UserName`, `Game`, `ProfileImageUrl`),
+(`UserId`, `UserLogin`, `UserName`, `Game`, `GameId`, `ProfileImageUrl`),
+`GetGlobalVar<T>(string, bool persisted)`, `SetGlobalVar(string, object, bool persisted)`,
 `TwitchSendShoutoutById(string userId)` returning `bool`,
 `SendMessage(string message, bool useBot = true, bool fallback = true)`,
 `WebsocketBroadcastJson(string data)`, `TryGetArg<T>(string, out T)`.

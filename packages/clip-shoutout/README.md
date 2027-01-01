@@ -3,7 +3,7 @@
 Clip shoutout and BRB clip reel.
 
 `!so <name>` (mods, broadcaster) and every incoming raid post a chat shoutout,
-send Twitch's official shoutout and play a random recent clip of that channel
+send Twitch's official shoutout and play a relevant recent clip of that channel
 on stream. The BRB scene's highlight frame cycles dotablaze's own clips.
 
 ```bash
@@ -40,6 +40,27 @@ Twitch ──> Streamer.bot (C# actions) ──WebsocketBroadcastJson──> ws:
   only creates the iframe once the panel has finished sliding in, removes it
   before sliding out, and keeps every tag and caption off the video.
 
+## How the clip is chosen
+
+For `!so` and raids alike, from the best group that has a clip not shown yet, at random:
+
+1. the last stream they have clips from (up to 14 days old), in the game they last played;
+2. the last 90 days in that game, then the last 90 days in any game;
+3. the same two steps for the last year, then for any age. Each is tried only while fewer
+   than 3 clips have been found.
+
+- Clips of 7 to 30 seconds come first. A longer one is cut at 30 seconds, and a shorter one
+  plays only when the channel has nothing else.
+- A clip is not repeated until the others found have been shown. The last 300 per channel are
+  kept in the persisted Streamer.bot global `clipShoutoutShown`; delete it to start over.
+- Twitch lists clips by views, 100 at a time. A channel with over 100 clips in 14 days can
+  have its last stream missed if none of those clips made the list.
+- No clips at all: the name card shows alone for 9 seconds.
+- The Streamer.bot log says which group each pick came from.
+
+`tools/picker-check/run.sh` compiles the action as C# 7.3 against stand-ins for Streamer.bot and
+tests these rules (needs Docker; CI does not run it).
+
 ## Files
 
 | Path                                                    | What                                                                                             |
@@ -50,6 +71,7 @@ Twitch ──> Streamer.bot (C# actions) ──WebsocketBroadcastJson──> ws:
 | `rig/shoutout-history.ps1`                              | lists what Streamer.bot logged                                                                   |
 | `test/`                                                 | runs the page's script against a stand-in WebSocket and DOM                                      |
 | `tools/fake_streamerbot.py`                             | stand-in server for looking at the page in a real browser                                        |
+| `tools/picker-check/`                                   | compiles `ClipShoutout.cs` off the rig and tests which clip it picks                             |
 
 The fonts are Anton and Barlow Condensed, shared under the SIL Open Font License 1.1
 (`overlay/fonts/OFL-*.txt`).
