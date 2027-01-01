@@ -20,6 +20,8 @@
     followMs = 4500,
     Socket = WebSocket,
     now = Date.now,
+    later = (fn, ms) => setTimeout(fn, ms),
+    cancel = (id) => clearTimeout(id),
   }) {
     // A mistyped port would otherwise leave the dock blank.
     const asked = Number(port);
@@ -39,7 +41,7 @@
     function send(requestType, requestData) {
       return new Promise((resolve, reject) => {
         const requestId = String(++nextId);
-        const timer = setTimeout(() => {
+        const timer = later(() => {
           pending.delete(requestId);
           reject(new Error(`${requestType} timed out`));
         }, timeoutMs);
@@ -122,7 +124,7 @@
         // Another output may be waiting for this one, and a stop that hangs
         // sends no news. A hidden page's repeating timer may be slow; this one
         // is not, being set anew from a socket message.
-        if (action.type === 'stopOutput') setTimeout(poll, followMs);
+        if (action.type === 'stopOutput') later(poll, followMs);
       }
     }
 
@@ -164,7 +166,7 @@
         eventData.eventType === 'output_stopped'
       ) {
         panel.event('outputStopped', eventData.eventData.name, now());
-        setTimeout(poll, followMs / 6);
+        later(poll, followMs / 6);
       }
       // Act on the news at once: a browser may slow the timer of a page that
       // has been hidden for a while, but not its socket.
@@ -188,7 +190,7 @@
           }),
         );
       } else if (op === 2) {
-        clearTimeout(greeting);
+        cancel(greeting);
         ready = true;
         error = '';
         poll();
@@ -198,7 +200,7 @@
         const request = pending.get(d.requestId);
         if (!request) return;
         pending.delete(d.requestId);
-        clearTimeout(request.timer);
+        cancel(request.timer);
         // Refusals resolve with no data, so only silence counts as lost contact.
         request.resolve(d);
       }
@@ -208,22 +210,22 @@
       const mine = new Socket(`ws://127.0.0.1:${usePort}`, 'obswebsocket.json');
       socket = mine;
       // A frozen OBS can accept the connection and then never say a word.
-      greeting = setTimeout(() => mine.close(), timeoutMs);
+      greeting = later(() => mine.close(), timeoutMs);
       mine.onmessage = (m) => onMessage(mine, JSON.parse(m.data));
       mine.onclose = (e) => {
         if (mine !== socket) return;
-        clearTimeout(greeting);
+        cancel(greeting);
         ready = false;
         // Retrying a refused password would only fill the OBS log.
         const refused = e?.code === 4009;
         if (refused) error = 'OBS refused the password.';
         for (const request of pending.values()) {
-          clearTimeout(request.timer);
+          cancel(request.timer);
           request.reject(new Error('connection closed'));
         }
         pending.clear();
         panel.disconnected();
-        if (!closed && !refused) retry = setTimeout(open, pollMs * 2);
+        if (!closed && !refused) retry = later(open, pollMs * 2);
       };
     }
 
@@ -236,8 +238,8 @@
       close() {
         closed = true;
         clearInterval(timer);
-        clearTimeout(retry);
-        clearTimeout(greeting);
+        cancel(retry);
+        cancel(greeting);
         socket.close();
       },
     };

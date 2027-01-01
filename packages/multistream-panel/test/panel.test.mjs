@@ -1062,7 +1062,7 @@ test('the next stop is sent even if the repeating timer is slow', async (t) => {
   obs.startFromObsButton();
   obs.startFromAitumDock('YouTube');
   obs.startFromAitumDock('Kick');
-  const ui = openPanel(obs, { pollMs: 600_000, followMs: 30 });
+  const ui = openPanel(obs, { pollMs: 600_000, followMs: 4500 });
   t.after(() => ui.close());
   await ui.pass(1);
   obs.deaf.add('YouTube');
@@ -1070,6 +1070,7 @@ test('the next stop is sent even if the repeating timer is slow', async (t) => {
   await ui.pass(1);
   assert.equal(obs.isLive('Kick'), true);
   ui.skip(5);
+  ui.runTimers();
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(obs.isLive('Kick'), false);
 });
