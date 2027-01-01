@@ -27,7 +27,8 @@ Names matter: the overlay calls **`Clip Reel - Fetch`** by name over WebSocket.
 
 Permissions stay open on purpose: the C# checks `isModerator` or the
 broadcaster's user id, so no Streamer.bot group has to be kept in sync with the
-Twitch mod list. Set a global cooldown of 5 s on `!so` to stop double fires.
+Twitch mod list. The C# also enforces a global 5 s cooldown on `!so`, so the
+command needs none of its own.
 
 ## 2. Actions (Actions & Queues > Actions, right-click > Add)
 
@@ -49,7 +50,7 @@ the Streamer.bot folder, and the assembly that holds `Twitch.Common.Models.Api`
 
 The actions also accept **Twitch > Chat > Chat Message** as the trigger in place of the
 commands: they then read `!so`, `!shoutout` and `!stop` from the message themselves, and no
-command (or command cooldown) exists.
+command exists. The 5 s cooldown on `!so` applies either way.
 
 ## What each action does
 

@@ -13,7 +13,7 @@ public class CPHInline
         CPH.TryGetArg("isModerator", out bool isMod);
         CPH.TryGetArg("userId", out string callerId);
         CPH.TryGetArg("broadcastUserId", out string broadcasterId);
-        if (!isMod && callerId != broadcasterId)
+        if (!isMod && (string.IsNullOrEmpty(callerId) || callerId != broadcasterId))
             return false;
 
         CPH.WebsocketBroadcastJson("{\"kind\":\"dz.clip\",\"type\":\"stop\"}");
