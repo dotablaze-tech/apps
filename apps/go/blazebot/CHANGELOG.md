@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.8.1](https://github.com/dotablaze-tech/apps/compare/blazebot-0.8.0...blazebot-0.8.1) (2027-01-01)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.7.1`
+
 ## [0.8.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.7.0...blazebot-0.8.0) (2026-12-27)
 
 ### Features
