@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.17](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.16...meowbot-1.0.17) (2027-01-01)
+
+### Dependency Updates
+
+* `go-meowbot-feature-db` updated to version `1.0.3`
+
+### Bug Fixes
+
+* **meowbot:** encode database credentials and keep them out of errors ([962acab](https://github.com/dotablaze-tech/apps/commit/962acab5ea2934fc5c123b54922283eba375ccca))
+
 ## [1.0.16](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.15...meowbot-1.0.16) (2027-01-01)
 
 ### Dependency Updates
