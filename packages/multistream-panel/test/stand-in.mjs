@@ -315,6 +315,17 @@ export function openPanel(
   { password = 'stand-in-password', graceMs, pollMs = 1, port, followMs } = {},
 ) {
   let clock = 1_000_000;
+  // The client's time limits run on this clock too, so a busy machine cannot
+  // make a request time out.
+  const timers = new Map();
+  let lastTimer = 0;
+  const runTimers = () => {
+    for (const [id, timer] of timers) {
+      if (timer.at > clock) continue;
+      timers.delete(id);
+      timer.fn();
+    }
+  };
   const panel = createPanel({
     targets: [
       { id: 'youtube', label: 'YouTube', name: 'YouTube' },
@@ -329,8 +340,12 @@ export function openPanel(
     Socket: obs.Socket,
     pollMs,
     followMs,
-    timeoutMs: 40,
     now: () => clock,
+    later: (fn, ms) => {
+      timers.set(++lastTimer, { fn, at: clock + ms });
+      return lastTimer;
+    },
+    cancel: (id) => timers.delete(id),
   });
   const ui = {
     client,
@@ -346,6 +361,7 @@ export function openPanel(
     async pass(seconds = 1) {
       for (let i = 0; i < seconds; i++) {
         clock += 1000;
+        runTimers();
         do {
           for (let j = 0; j < 4; j++) await tick();
           // The password is hashed on another thread, which these ticks do not wait for.
@@ -359,6 +375,7 @@ export function openPanel(
     },
     // The clock moves on but nothing is heard, as when a poll never ran.
     skip: (seconds) => (clock += seconds * 1000),
+    runTimers,
     close: () => client.close(),
   };
   return ui;
