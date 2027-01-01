@@ -5,6 +5,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Twitch.Common.Models.Api;
@@ -23,6 +25,14 @@ public class CPHInline
     // More than one pick can choose from, or clips would repeat before the others had a turn.
     const int ShownPerChannel = 300;
     const string ShownVar = "clipShoutoutShown";
+    // Twitch's own web page uses this public id; the official API does not return clip labels.
+    const string WebClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
+    // Labels seen to play without the warning (31 December 2026). Any other one is avoided.
+    static readonly string[] PlayableLabels = { "MatureGame", "ProfanityVulgarity", "DebatedSocialIssuesAndPolitics" };
+    const int LabelsPerRequest = 15;
+    const int MaxTries = 10;
+    const int LabelBudgetSeconds = 6;
+    static HttpClient Web = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
     static readonly Random Rng = new Random();
 
     public bool Execute()
@@ -125,33 +135,70 @@ public class CPHInline
         return true;
     }
 
+    // Twitch covers some clips (gambling, sexual themes) with a warning nobody can click away
+    // in OBS, so those are dropped and the choice made again.
+    ClipData PickClip(string userId, string gameId)
+    {
+        var fetched = new Dictionary<int, List<ClipData>>();
+        var blocked = new HashSet<string>();
+        DateTime stopChecking = DateTime.UtcNow.AddSeconds(LabelBudgetSeconds);
+        for (int i = 0; i < MaxTries; i++)
+        {
+            JObject history = LoadShown();
+            var shown = (history[userId] as JArray ?? new JArray()).Select(t => t.ToString()).ToList();
+            string group;
+            List<ClipData> pool = Choose(userId, gameId, fetched, blocked, shown, out group);
+            if (pool.Count == 0) break;
+
+            pool = pool.OrderBy(c => Rng.Next()).ToList();
+            // When Twitch is slow, an unchecked clip now beats a checked one half a minute late.
+            if (DateTime.UtcNow < stopChecking) blocked.UnionWith(Blocked(pool.Take(LabelsPerRequest)));
+            ClipData pick = pool.Take(LabelsPerRequest).FirstOrDefault(c => !blocked.Contains(c.Id));
+            if (pick == null) continue;
+
+            shown.Add(pick.Id);
+            history[userId] = new JArray(shown.Skip(Math.Max(0, shown.Count - ShownPerChannel)));
+            CPH.SetGlobalVar(ShownVar, history.ToString(Formatting.None), true);
+            CPH.LogInfo($"[ClipShoutout] picked from {group} ({pool.Count} to choose from, {blocked.Count} blocked by a content warning), {pick.Duration:0}s, made {pick.CreatedAt:yyyy-MM-dd}");
+            return pick;
+        }
+        if (blocked.Count > 0) CPH.LogInfo($"[ClipShoutout] no clip: {blocked.Count} blocked by a content warning");
+        return null;
+    }
+
     // Best group first: last stream in the game they last played, that game, anything else.
     // Older clips join only while there are too few to choose from, and a clip is not
     // repeated until the others found have had a turn.
-    ClipData PickClip(string userId, string gameId)
+    List<ClipData> Choose(string userId, string gameId, Dictionary<int, List<ClipData>> fetched,
+        HashSet<string> blocked, List<string> shown, out string group)
     {
         var groups = new List<List<ClipData>>();
         var names = new List<string>();
         var seen = new HashSet<string>();
         var tooShort = new List<ClipData>();
         Func<ClipData, bool> sameGame = c => !string.IsNullOrEmpty(gameId) && c.GameId == gameId;
+        Func<int, List<ClipData>> fetch = days =>
+        {
+            if (!fetched.ContainsKey(days)) fetched[days] = Fetch(userId, days);
+            return fetched[days];
+        };
 
         Action<string, IEnumerable<ClipData>> add = (name, clips) =>
         {
-            var fresh = clips.Where(c => c.Duration >= MinClipSeconds && seen.Add(c.Id)).ToList();
+            var fresh = clips.Where(c => c.Duration >= MinClipSeconds && !blocked.Contains(c.Id) && seen.Add(c.Id)).ToList();
             if (fresh.Count == 0) return;
             groups.Add(fresh);
             names.Add(name);
         };
 
-        add("last stream", LastStream(Fetch(userId, LastStreamDays)).Where(sameGame));
+        add("last stream", LastStream(fetch(LastStreamDays)).Where(sameGame));
         foreach (int days in new[] { RecentDays, YearDays, 0 })
         {
-            var clips = Fetch(userId, days);
+            var clips = fetch(days);
             string age = days == 0 ? "any age" : $"{days} days";
             add($"same game, {age}", clips.Where(sameGame));
             add($"any game, {age}", clips);
-            tooShort.AddRange(clips.Where(c => c.Duration < MinClipSeconds));
+            tooShort.AddRange(clips.Where(c => c.Duration < MinClipSeconds && !blocked.Contains(c.Id)));
             if (seen.Count >= EnoughClips) break;
         }
         if (groups.Count == 0 && tooShort.Count > 0)
@@ -159,10 +206,9 @@ public class CPHInline
             groups.Add(tooShort.GroupBy(c => c.Id).Select(g => g.First()).ToList());
             names.Add("only short clips");
         }
-        if (groups.Count == 0) return null;
+        group = "";
+        if (groups.Count == 0) return new List<ClipData>();
 
-        JObject history = LoadShown();
-        var shown = (history[userId] as JArray ?? new JArray()).Select(t => t.ToString()).ToList();
         if (groups.All(g => g.All(c => shown.Contains(c.Id))))
         {
             string last = shown[shown.Count - 1];
@@ -171,17 +217,51 @@ public class CPHInline
         }
 
         int i = groups.FindIndex(g => g.Any(c => !shown.Contains(c.Id)));
+        group = names[i];
         var pool = groups[i].Where(c => !shown.Contains(c.Id)).ToList();
         // Twitch reports fractions, so a 30 second clip can read as slightly more.
         var rightLength = pool.Where(c => c.Duration < MaxClipSeconds + 1).ToList();
-        if (rightLength.Count > 0) pool = rightLength;
-        ClipData pick = pool[Rng.Next(pool.Count)];
+        return rightLength.Count > 0 ? rightLength : pool;
+    }
 
-        shown.Add(pick.Id);
-        history[userId] = new JArray(shown.Skip(Math.Max(0, shown.Count - ShownPerChannel)));
-        CPH.SetGlobalVar(ShownVar, history.ToString(Formatting.None), true);
-        CPH.LogInfo($"[ClipShoutout] picked from {names[i]} ({pool.Count} to choose from), {pick.Duration:0}s, made {pick.CreatedAt:yyyy-MM-dd}");
-        return pick;
+    // Ids of the given clips that would show the warning. A failed lookup blocks nothing:
+    // the worst case is the warning showing, which is better than no clip for anyone.
+    IEnumerable<string> Blocked(IEnumerable<ClipData> clips)
+    {
+        var ids = clips.Select(c => c.Id).ToList();
+        string query = "{" + string.Join(" ", ids.Select((id, n) =>
+            $"c{n}:clip(slug:{JsonConvert.ToString(id)}){{contentClassificationLabels{{id}}}}")) + "}";
+        string body = new JObject { ["query"] = query }.ToString(Formatting.None);
+        // On the rig the first request after Streamer.bot starts stalls for 5 seconds and comes
+        // back empty; the next takes a tenth of a second. So give up early and ask again.
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                var data = JObject.Parse(AskTwitch(body))["data"] as JObject;
+                // A clip that does not exist still gets a null entry; a missing one means a partial answer.
+                if (data == null || data.Count < ids.Count) throw new Exception("incomplete answer");
+                return ids.Where((id, n) => data[$"c{n}"] is JObject clip
+                    && clip["contentClassificationLabels"] is JArray labels
+                    && labels.Any(l => !PlayableLabels.Contains((string)l["id"]))).ToList();
+            }
+            catch (Exception e) { CPH.LogWarn($"[ClipShoutout] content label check {attempt} failed: {e.Message}"); }
+        }
+        return new List<string>();
+    }
+
+    static string AskTwitch(string json)
+    {
+        using (var request = new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql"))
+        {
+            request.Headers.Add("Client-ID", WebClientId);
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            using (var response = Web.SendAsync(request).GetAwaiter().GetResult())
+            {
+                response.EnsureSuccessStatusCode();
+                return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            }
+        }
     }
 
     // days 0 means any age.

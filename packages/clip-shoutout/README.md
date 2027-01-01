@@ -55,7 +55,12 @@ For `!so` and raids alike, from the best group that has a clip not shown yet, at
   kept in the persisted Streamer.bot global `clipShoutoutShown`; delete it to start over.
 - Twitch lists clips by views, 100 at a time. A channel with over 100 clips in 14 days can
   have its last stream missed if none of those clips made the list.
-- No clips at all: the name card shows alone for 9 seconds.
+- Clips that Twitch covers with a content warning are skipped, since nobody can click it away in
+  OBS. Tested on 31 December 2026: gambling and sexual themes are covered; mature games,
+  profanity and politics play. The labels come from the API behind Twitch's own web page, because
+  the official one leaves them out. If that lookup fails twice,
+  the clip is used unchecked. No lookup starts after the first 6 seconds.
+- No clips left: the name card shows alone for 9 seconds.
 - The Streamer.bot log says which group each pick came from.
 
 `tools/picker-check/run.sh` compiles the action as C# 7.3 against stand-ins for Streamer.bot and
@@ -190,9 +195,6 @@ in the scene collection that is actually live.
 
 - A real `!so` from a mod, on stream, with the clip playing with sound.
 - A real raid.
-- Twitch's mature-content gate inside OBS (see Known risks).
-- The C# log lines behind `shoutout-history.ps1` had not been compiled in Streamer.bot when last
-  checked (2026-12-07).
 
 ## Known bugs
 
@@ -206,14 +208,8 @@ in the scene collection that is actually live.
 
 ## Known risks
 
-- **Mature-content gate.** Twitch embeds of content with a content
-  classification label (GTA V is a Mature-rated game) may show a click-through
-  warning that cannot be clicked in OBS. Not testable offline. Check during the
-  rig test with a real GTA clip. If it appears: for the BRB reel, switch to
-  native MP4 of our own clips via `CPH.TwitchGetClipDownloadUrls(clipId)`
-  (allowed for the broadcaster's own clips; its return type `ClipDownloadData`
-  is not documented yet, so inspect it first); for other channels there is no
-  official non-embed path, and the card still shows.
+- **Content warnings.** The shoutout skips clips that would show one (see "How the clip is
+  chosen"); the BRB reel does not check. Mature-rated games such as GTA V play without one.
 - **Visibility enforcement in OBS.** The embed's visibility check uses
   IntersectionObserver v2 inside OBS's off-screen CEF. The debug chip shows the
   same check from the page side; if it reads `false` in OBS, autoplay will be

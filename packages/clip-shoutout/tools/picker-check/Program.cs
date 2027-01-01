@@ -65,6 +65,28 @@ static class Program
         Check("a long clip is cut at 30 seconds", () => (double)Shout(Bot(Clip("long", 30, seconds: 55)))["duration"] == 30);
         Check("under 7 seconds plays only when there is nothing else", () =>
             Ids(Bot(Clip("blip", 2, seconds: 5), Clip("ok", 1400)), 2) == "ok ok" && Ids(Bot(Clip("blip", 2, seconds: 5)), 1) == "blip");
+        FakeTwitch.Labels["bet"] = "Gambling";
+        FakeTwitch.Labels["gta"] = "MatureGame";
+        for (int n = 0; n < 40; n++) FakeTwitch.Labels["bet" + n] = "Gambling";
+        Check("a clip Twitch would cover with a warning is skipped, and older ones fill in", () =>
+            Ids(Bot(Clip("bet", 2), Clip("old", 200), Clip("ancient", 1400)), 2) == "old ancient");
+        Check("a mature game clip is not skipped", () => Ids(Bot(Clip("gta", 2), Clip("old", 200)), 1) == "gta");
+        Check("40 blocked clips in front are all got past", () =>
+            Ids(Bot(Enumerable.Range(0, 40).Select(n => Clip("bet" + n, 2)).Concat(new[] { Clip("old", 200) }).ToArray()), 2) == "old old");
+        Check("blocked clips stay out after the history starts over", () =>
+            !Ids(Bot(Clip("bet", 2), Clip("a", 30), Clip("b", 31)), 8).Contains("bet"));
+        Check("only blocked clips sends the card alone", () => Shout(Bot(Clip("bet", 2))).Type == JTokenType.Null);
+        Check("an empty answer is asked again", () =>
+        {
+            FakeTwitch.EmptyAnswers = 1;
+            return Ids(Bot(Clip("bet", 2), Clip("old", 200)), 1) == "old";
+        });
+        Check("a failed label check still shows a clip", () =>
+        {
+            FakeTwitch.Down = true;
+            try { return Ids(Bot(Clip("bet", 2)), 1) == "bet"; }
+            finally { FakeTwitch.Down = false; }
+        });
         Check("no clips sends none", () => Shout(Bot()).Type == JTokenType.Null);
         Check("a Twitch failure still sends the card", () =>
         {
