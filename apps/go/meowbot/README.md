@@ -62,6 +62,9 @@ With `DATABASE_URL` unset, the bot connects to
 `postgres://USER:PASSWORD@HOST:PORT/NAME` from the five `DATABASE_*` variables and the URL's own value is ignored
 (`sslmode` is not set). The Helm chart sets it to a placeholder JDBC URL for this reason.
 
+Write `DATABASE_USER` and `DATABASE_PASSWORD` as they are: the bot percent-encodes them itself. Host, port and name are
+used as written, so an IPv6 host needs brackets.
+
 ## Commands
 
 | Command        | Description                                                               |
