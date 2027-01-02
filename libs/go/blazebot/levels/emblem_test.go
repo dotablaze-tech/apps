@@ -3,10 +3,15 @@ package levels_test
 import (
 	"fmt"
 	"image/png"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+
+	"libs/go/blazebot/bot"
+	"libs/go/blazebot/bottest"
+	"libs/go/blazebot/levels"
 )
 
 func namedTier(level int, name string) string {
@@ -110,5 +115,44 @@ func TestRankWithoutAnEmblemKeepsTheAvatar(t *testing.T) {
 				t.Fatalf("files %+v thumbnail %q", got.Files, got.Embeds[0].Thumbnail.URL)
 			}
 		})
+	}
+}
+
+// refusesFiles is a channel where the bot may talk but not attach files.
+type refusesFiles struct{ bot.Discord }
+
+func (d refusesFiles) ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, o ...discordgo.RequestOption) (*discordgo.Message, error) {
+	msg, err := d.Discord.ChannelMessageSendComplex(channelID, data, o...)
+	if len(data.Files) > 0 {
+		return nil, &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}}
+	}
+	return msg, err
+}
+
+type withoutAttachPermission struct{ bot.Module }
+
+func (m withoutAttachPermission) Init(r *bot.Router, d bot.Deps) error {
+	d.Discord = refusesFiles{d.Discord}
+	return m.Module.Init(r, d)
+}
+
+func TestRefusedEmblemStillAnnouncesTheLevelUp(t *testing.T) {
+	store := newStore()
+	gw := bottest.NewGatewayWith(t,
+		bottest.Options{GuildsJSON: guildsJSON(emblemSection(namedTier(5, "Spark")))},
+		withoutAttachPermission{levels.NewWith(levels.Options{Store: store, IntN: func(int) int { return 0 }})})
+	store.set(guild, user, level5-15)
+	gw.Send(message("chat"))
+
+	sends := gw.Discord.CallsTo("ChannelMessageSendComplex")
+	if len(sends) != 2 {
+		t.Fatalf("sends %d", len(sends))
+	}
+	got := sends[1].Args[1].(*discordgo.MessageSend)
+	if got.Content != "GG <@u>, you just advanced to level 5!" || got.AllowedMentions == nil {
+		t.Fatalf("message %+v", got)
+	}
+	if len(got.Files) != 0 || len(got.Embeds) != 1 || got.Embeds[0].Title != "Spark tier" || got.Embeds[0].Thumbnail != nil {
+		t.Fatalf("retry still needs the image: %+v", got)
 	}
 }

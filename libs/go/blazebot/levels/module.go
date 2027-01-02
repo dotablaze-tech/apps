@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"net/http"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -181,6 +182,14 @@ func (m *module) levelUp(ctx context.Context, cfg settings, e *discordgo.Message
 			}
 		}
 		_, err := m.d.Discord.ChannelMessageSendComplex(cfg.LevelupChannelID, msg, discordgo.WithContext(ctx))
+		// Uploading needs a permission the text does not, and art must not cost
+		// the announcement. A 403 means nothing was posted.
+		var rest *discordgo.RESTError
+		if len(msg.Files) > 0 && errors.As(err, &rest) && rest.Response != nil && rest.Response.StatusCode == http.StatusForbidden {
+			m.d.Log.Warn("level up refused with the emblem; sending without it", "guild", e.GuildID, "error", err)
+			msg.Files, msg.Embeds[0].Thumbnail = nil, nil
+			_, err = m.d.Discord.ChannelMessageSendComplex(cfg.LevelupChannelID, msg, discordgo.WithContext(ctx))
+		}
 		if err != nil {
 			m.d.Log.Error("announce level up", "guild", e.GuildID, "user", userID, "error", err)
 		}
