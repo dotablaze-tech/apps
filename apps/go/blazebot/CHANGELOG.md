@@ -2,6 +2,22 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.9.0](https://github.com/dotablaze-tech/apps/compare/blazebot-0.8.1...blazebot-0.9.0) (2027-01-02)
+
+### Dependency Updates
+
+* `go-blazebot` updated to version `0.8.0`
+
+### Features
+
+* **blazebot:** log missing Discord permissions at start ([ecc493e](https://github.com/dotablaze-tech/apps/commit/ecc493e97c0911bd3a46d6c61229a226696d49f2))
+
+### Bug Fixes
+
+* **blazebot:** announce a level up when the emblem is refused ([bfd21bd](https://github.com/dotablaze-tech/apps/commit/bfd21bd3b35ef1fbe2fbde646b67ee581c527779))
+* **blazebot:** refuse a full audit log everyone can view ([44f70ac](https://github.com/dotablaze-tech/apps/commit/44f70ac2c31766a3a3d6d450b4a1a823e5eb8a03))
+* **blazebot:** retry an auto-role Discord refused ([254907f](https://github.com/dotablaze-tech/apps/commit/254907f2958cea3a4ef704f0b63a1b01289e7d95))
+
 ## [0.8.1](https://github.com/dotablaze-tech/apps/compare/blazebot-0.8.0...blazebot-0.8.1) (2027-01-01)
 
 ### Dependency Updates
