@@ -4,7 +4,7 @@ Clip shoutout and BRB clip reel.
 
 `!so <name>` (mods, broadcaster) and every incoming raid post a chat shoutout,
 send Twitch's official shoutout and play a relevant recent clip of that channel
-on stream. The BRB scene's highlight frame cycles dotablaze's own clips.
+on stream. The BRB scene's highlight frame plays a mix of dotablaze's own clips.
 
 ```bash
 npx nx test clip-shoutout      # node --test, no browser, Streamer.bot or OBS needed
@@ -63,7 +63,25 @@ For `!so` and raids alike, from the best group that has a clip not shown yet, at
 - No clips left: the name card shows alone for 9 seconds.
 - The Streamer.bot log says which group each pick came from.
 
-`tools/picker-check/run.sh` compiles the action as C# 7.3 against stand-ins for Streamer.bot and
+## How the BRB reel is ordered
+
+The reel shows the channel's own clips to people already watching, so it aims for variety
+instead of the one best clip. Most of dotablaze's clips are years old, and the `!so` groups would
+loop the one or two recent ones. Each time BRB opens:
+
+1. clips from the latest stream lead, newest first, if it was in the last 14 days (tonight's
+   clips count as soon as Twitch lists them);
+2. the rest are drawn like raffle tickets. A clip gets more for views (4 times the views is
+   twice the tickets), for age (4 times up to 90 days, 3 times up to a year, twice up to 3
+   years) and for being in the game set on the channel now (3 times).
+
+- The half of the clips played most recently waits at the back, so breaks do not repeat each
+  other. The overlay remembers the last 300 in its browser storage (`dz.clip.reel-played`).
+- Clips made within 90 seconds of each other count as one moment; the most watched one plays.
+- Clips play in full, as the point of a clip is often at its end. Under 5 seconds is left out.
+- It picks from the 100 most viewed clips of all time, of the last year and of the last 14 days.
+
+`tools/picker-check/run.sh` compiles both actions as C# 7.3 against stand-ins for Streamer.bot and
 tests these rules (needs Docker; CI does not run it).
 
 ## Files
@@ -76,7 +94,7 @@ tests these rules (needs Docker; CI does not run it).
 | `rig/shoutout-history.ps1`                              | lists what Streamer.bot logged                                                                   |
 | `test/`                                                 | runs the page's script against a stand-in WebSocket and DOM                                      |
 | `tools/fake_streamerbot.py`                             | stand-in server for looking at the page in a real browser                                        |
-| `tools/picker-check/`                                   | compiles `ClipShoutout.cs` off the rig and tests which clip it picks                             |
+| `tools/picker-check/`                                   | compiles the two C# pickers off the rig and tests what they pick                                 |
 
 The fonts are Anton and Barlow Condensed, shared under the SIL Open Font License 1.1
 (`overlay/fonts/OFL-*.txt`).
@@ -89,7 +107,7 @@ The fonts are Anton and Barlow Condensed, shared under the SIL Open Font License
 | `pos`     | `tr`                   | shoutout corner: `tr` `tl` `br` `bl` `c`                     |
 | `channel` | `dotablaze`            | reel channel                                                 |
 | `frame`   | `880,245,900,506`      | reel frame x,y,w,h on the 1920x1080 canvas (V1 BRB)          |
-| `count`   | `40`                   | reel: top clips requested                                    |
+| `count`   | `40`                   | reel: clips per playlist                                     |
 | `yield`   | `1`                    | reel pauses while a shoutout plays; `0` to disable           |
 | `ws`      | `ws://127.0.0.1:8080/` | Streamer.bot WebSocket                                       |
 | `debug`   | off                    | `1` shows a status chip: connection, state, `embed visible=` |
