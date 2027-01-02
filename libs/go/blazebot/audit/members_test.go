@@ -290,6 +290,67 @@ func TestExecutorIsMatchedByAddOrRemove(t *testing.T) {
 	h.check(h.post(), "noura", "<@"+userID+"> was given the Live role", colorGreen, userID)
 }
 
+const (
+	botUserID = "88"
+	botRole   = "702"
+)
+
+func botUser() *discordgo.User {
+	return &discordgo.User{ID: botUserID, Username: "helper", Discriminator: "0", Bot: true}
+}
+
+func botMember(roles ...string) *discordgo.Member {
+	return &discordgo.Member{
+		GuildID: guildID, User: botUser(), Roles: roles,
+		JoinedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+}
+
+func (h *harness) addBot() {
+	h.t.Helper()
+	h.gw.Send(&discordgo.GuildRoleCreate{GuildRole: &discordgo.GuildRole{
+		GuildID: guildID, Role: &discordgo.Role{ID: botRole, Name: "helper", Managed: true},
+	}})
+	h.gw.Send(&discordgo.GuildMemberAdd{Member: botMember(botRole)})
+	h.timers.expire()
+	h.posts()
+}
+
+func TestKickOrBanOfABotDoesNotLogItsManagedRoleRemoval(t *testing.T) {
+	for name, roleFirst := range map[string]bool{"role deleted first": true, "member updated first": false} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.addBot()
+			update := &discordgo.GuildMemberUpdate{Member: botMember()}
+			del := &discordgo.GuildRoleDelete{GuildID: guildID, RoleID: botRole}
+			if roleFirst {
+				h.gw.Send(del)
+				h.gw.Send(update)
+			} else {
+				h.gw.Send(update)
+				h.gw.Send(del)
+			}
+			h.timers.expire()
+			got := h.posts()
+			if len(got) != 1 || heading(got[0]) != "Blazes / Role Deleted: helper" {
+				t.Fatalf("got %s", dump(got))
+			}
+		})
+	}
+}
+
+func TestBotLosingANormalRoleIsStillLogged(t *testing.T) {
+	h := newHarness(t)
+	h.addBot()
+	h.gw.Send(&discordgo.GuildMemberUpdate{Member: botMember(botRole, liveRole)})
+	h.timers.expire()
+	h.check(h.post(), "helper", "<@"+botUserID+"> was given the Live role", colorGreen, botUserID)
+
+	h.gw.Send(&discordgo.GuildMemberUpdate{Member: botMember(botRole)})
+	h.timers.expire()
+	h.check(h.post(), "helper", "<@"+botUserID+"> was removed from the Live role", colorRed, botUserID)
+}
+
 func TestExecutorIsNamedOnlyOnTheLinesItsEntryCovers(t *testing.T) {
 	h := newHarness(t)
 	h.gw.Send(memberUpdate("", liveRole))

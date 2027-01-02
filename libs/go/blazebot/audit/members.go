@@ -199,12 +199,30 @@ func (m *module) memberUpdate(_ context.Context, e *discordgo.GuildMemberUpdate)
 	before, after := m.snapshot(e.BeforeUpdate), m.snapshot(e.Member)
 	added := missing(after.roles, before.roles)
 	removed := missing(before.roles, after.roles)
+	if after.user.Bot {
+		// Discord deletes a bot's managed role before the kick or ban; that
+		// removal is not a moderator taking a role away.
+		removed = slices.DeleteFunc(removed, func(id string) bool {
+			return m.managedRole(e.GuildID, id)
+		})
+	}
 	if len(added)+len(removed) > 0 {
 		m.awaitRoles(e.GuildID, after.user, added, removed)
 	}
 	if before.nick != after.nick {
 		m.awaitNick(e.GuildID, after.user, before.nick, after.nick)
 	}
+}
+
+func (m *module) managedRole(guildID, roleID string) bool {
+	if r, ok := m.roles.get(guildID, roleID); ok {
+		return r.Managed
+	}
+	if r, ok := m.roles.deleted(guildID, roleID); ok {
+		return r.Managed
+	}
+	r, err := m.d.State.Role(guildID, roleID)
+	return err == nil && r.Managed
 }
 
 // missing returns the members of a that b lacks.

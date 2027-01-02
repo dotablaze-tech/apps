@@ -14,6 +14,9 @@ import (
 type roleCache struct {
 	mu   sync.Mutex
 	byID map[[2]string]discordgo.Role
+	// gone keeps a deleted role long enough to recognise a bot's managed
+	// role after Discord has already removed it from the guild.
+	gone map[[2]string]discordgo.Role
 }
 
 // put stores r. Callers hold mu.
@@ -53,6 +56,19 @@ func (c *roleCache) take(guildID, roleID string) (discordgo.Role, bool) {
 	key := [2]string{guildID, roleID}
 	r, ok := c.byID[key]
 	delete(c.byID, key)
+	if ok {
+		if c.gone == nil {
+			c.gone = map[[2]string]discordgo.Role{}
+		}
+		c.gone[key] = r
+	}
+	return r, ok
+}
+
+func (c *roleCache) deleted(guildID, roleID string) (discordgo.Role, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.gone[[2]string{guildID, roleID}]
 	return r, ok
 }
 
