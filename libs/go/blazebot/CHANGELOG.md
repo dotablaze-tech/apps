@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.8.1](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.8.0...go-blazebot-0.8.1) (2027-01-02)
+
+### Bug Fixes
+
+* **blazebot:** drop only the leave that belongs to a ban ([ba33b6b](https://github.com/dotablaze-tech/apps/commit/ba33b6bf00627c6d37679429c4a19285e90bb489))
+* **blazebot:** skip a bot managed-role removal on kick or ban ([212e4fc](https://github.com/dotablaze-tech/apps/commit/212e4fcdf0a6f441522e87e2c27359e4ab65b77c))
+
 ## [0.8.0](https://github.com/dotablaze-tech/apps/compare/go-blazebot-0.7.1...go-blazebot-0.8.0) (2027-01-02)
 
 ### Features
