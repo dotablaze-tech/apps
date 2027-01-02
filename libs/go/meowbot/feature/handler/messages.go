@@ -174,6 +174,13 @@ func MessageHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Mes
 			return
 		}
 
+		// Test and production share one Discord login, so both receive every
+		// message. Outside production a DM has no guild on the list either.
+		if !util.Cfg.IsAllowedGuild(m.GuildID) {
+			util.Cfg.Logger.Debug("skipped message from unlisted guild", "guildID", m.GuildID, "channelID", m.ChannelID)
+			return
+		}
+
 		if !isInAllowedChannel(ctx, m) {
 			return
 		}
