@@ -53,6 +53,162 @@ func TestLeaderboardButtonInDirectMessageIsIgnored(t *testing.T) {
 	}
 }
 
+func withGuildAccess(t *testing.T, prod bool, guilds []string) {
+	t.Helper()
+	prevProd, prevGuilds := util.Cfg.IsProd, util.Cfg.Whitelist.Guilds
+	util.Cfg.IsProd = prod
+	util.Cfg.Whitelist.Guilds = guilds
+	t.Cleanup(func() {
+		util.Cfg.IsProd = prevProd
+		util.Cfg.Whitelist.Guilds = prevGuilds
+	})
+}
+
+func TestSlashCommandHonorsGuildWhitelist(t *testing.T) {
+	stored := streakRow{count: 4, lastUserID: "bo", highScore: 12, highUserID: "cy"}
+
+	t.Run("non-production unlisted guild is silent", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, []string{"listed"})
+		guild := "other"
+		fake.setStreak(guild, stored)
+
+		slash(sess, guild, "count", 0)
+
+		if got := responses(); len(got) != 0 {
+			t.Fatalf("want no response, got %q", got)
+		}
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+	})
+
+	t.Run("non-production empty whitelist allows no guild", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, nil)
+		guild := "g1"
+		fake.setStreak(guild, stored)
+
+		slash(sess, guild, "count", 0)
+
+		if got := responses(); len(got) != 0 {
+			t.Fatalf("want no response, got %q", got)
+		}
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+	})
+
+	t.Run("non-production listed guild is answered", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, []string{"listed"})
+		fake.setStreak("listed", stored)
+
+		slash(sess, "listed", "count", 0)
+
+		wantEmbed(t, oneReply(t, responses()), "📈 Meow Count", "Current meow count: **4**", blurple)
+	})
+
+	t.Run("production answers any guild", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, true, nil)
+		guild := "unlisted"
+		fake.setStreak(guild, stored)
+
+		slash(sess, guild, "count", 0)
+
+		wantEmbed(t, oneReply(t, responses()), "📈 Meow Count", "Current meow count: **4**", blurple)
+	})
+}
+
+func TestSlashCommandDirectMessageHonorsMode(t *testing.T) {
+	t.Run("production still refuses", func(t *testing.T) {
+		_, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, true, nil)
+
+		CommandHandler(context.Background())(sess, dmInteraction(
+			discordgo.InteractionApplicationCommand,
+			discordgo.ApplicationCommandInteractionData{Name: "count"},
+		))
+
+		got := responses()
+		if len(got) != 1 || !strings.Contains(got[0], "only work in a server") {
+			t.Fatalf("want one refusal, got %q", got)
+		}
+	})
+
+	t.Run("non-production stays silent", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, []string{"listed"})
+
+		CommandHandler(context.Background())(sess, dmInteraction(
+			discordgo.InteractionApplicationCommand,
+			discordgo.ApplicationCommandInteractionData{Name: "count"},
+		))
+
+		if got := responses(); len(got) != 0 {
+			t.Fatalf("want no response, got %q", got)
+		}
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+	})
+}
+
+func TestLeaderboardButtonHonorsGuildWhitelist(t *testing.T) {
+	press := func(sess *discordgo.Session, guildID string) {
+		ComponentHandler(context.Background())(sess, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+			ID:      "i",
+			Token:   "tok",
+			Type:    discordgo.InteractionMessageComponent,
+			GuildID: guildID,
+			Member:  &discordgo.Member{User: &discordgo.User{ID: "ada"}},
+			Data:    discordgo.MessageComponentInteractionData{CustomID: "lb_next:1:guild:total"},
+		}})
+	}
+
+	t.Run("non-production unlisted guild is silent", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, []string{"listed"})
+		fake.stub = board("")
+
+		press(sess, "other")
+
+		if got := responses(); len(got) != 0 {
+			t.Fatalf("want no response, got %q", got)
+		}
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+	})
+
+	t.Run("non-production listed guild is answered", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, false, []string{"listed"})
+		fake.stub = board("")
+
+		press(sess, "listed")
+
+		r := oneReply(t, responses())
+		if r.Type != int(discordgo.InteractionResponseUpdateMessage) || len(r.Data.Embeds) != 1 {
+			t.Fatalf("want the message updated, got %+v", r)
+		}
+	})
+
+	t.Run("production answers any guild", func(t *testing.T) {
+		fake, sess, responses := setupHandlerTest(t)
+		withGuildAccess(t, true, nil)
+		fake.stub = board("")
+
+		press(sess, "unlisted")
+
+		r := oneReply(t, responses())
+		if r.Type != int(discordgo.InteractionResponseUpdateMessage) || len(r.Data.Embeds) != 1 {
+			t.Fatalf("want the message updated, got %+v", r)
+		}
+	})
+}
+
 func TestRegisterCommandsLimitsGlobalCommandsToServers(t *testing.T) {
 	_, sess, bodies := setupHandlerTest(t)
 	sess.State.User = &discordgo.User{ID: "app"}

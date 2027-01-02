@@ -47,6 +47,13 @@ func CommandHandler(ctx context.Context) func(*discordgo.Session, *discordgo.Int
 		guildID := i.GuildID
 		commandName := i.ApplicationCommandData().Name
 
+		// Test and production share one Discord login, so both receive every
+		// interaction. Outside production a DM has no guild on the list either.
+		if !util.Cfg.IsAllowedGuild(guildID) {
+			util.Cfg.Logger.Debug("skipped slash command from unlisted guild", "guildID", guildID, "command", commandName)
+			return
+		}
+
 		// A direct message carries no guild and no Member, which the handlers
 		// dereference; a panic here takes the whole bot down.
 		if guildID == "" {
@@ -542,6 +549,10 @@ func sendSuccessEmbed(
 func ComponentHandler(ctx context.Context) func(*discordgo.Session, *discordgo.InteractionCreate) {
 	return func(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		if i.Type == discordgo.InteractionMessageComponent && i.GuildID != "" {
+			if !util.Cfg.IsAllowedGuild(i.GuildID) {
+				util.Cfg.Logger.Debug("skipped component from unlisted guild", "guildID", i.GuildID)
+				return
+			}
 			handleLeaderboardPagination(ctx, s, i)
 			return
 		}
