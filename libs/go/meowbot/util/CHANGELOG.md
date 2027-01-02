@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.1](https://github.com/dotablaze-tech/apps/compare/go-meowbot-util-1.0.0...go-meowbot-util-1.0.1) (2027-01-02)
+
+### Bug Fixes
+
+* **meowbot:** ignore slash commands from unlisted guilds ([9efcf71](https://github.com/dotablaze-tech/apps/commit/9efcf7199f30aef1dccec1a50640c97653fcd8f5))
+
 ## 1.0.0 (2026-10-19)
 
 ### ⚠ BREAKING CHANGES
