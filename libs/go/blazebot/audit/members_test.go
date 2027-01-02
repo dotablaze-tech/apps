@@ -201,6 +201,84 @@ func TestBanAndUnban(t *testing.T) {
 	h.check(h.post(), "Member Unbanned", "<@"+userID+"> noura was unbanned", colorGreen, userID)
 }
 
+func banAdd() *discordgo.GuildBanAdd {
+	return &discordgo.GuildBanAdd{GuildID: guildID, User: user()}
+}
+
+func TestBanDoesNotAlsoPostALeave(t *testing.T) {
+	for name, banFirst := range map[string]bool{"ban first": true, "remove first": false} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			if banFirst {
+				h.gw.Send(banAdd())
+				h.gw.Send(entry(discordgo.AuditLogActionMemberBanAdd, modID, userID))
+				h.gw.Send(leave())
+			} else {
+				h.gw.Send(leave())
+				h.gw.Send(banAdd())
+				h.gw.Send(entry(discordgo.AuditLogActionMemberBanAdd, modID, userID))
+			}
+			h.timers.expire()
+			h.check(h.post(), "Member Banned", "<@"+userID+"> noura was banned by <@"+modID+">", colorRed, userID)
+		})
+	}
+}
+
+func TestLeaveThenBanSecondsLaterLogsBoth(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(leave())
+	h.gw.Advance(3 * time.Second)
+	h.gw.Send(banAdd())
+	h.gw.Send(entry(discordgo.AuditLogActionMemberBanAdd, modID, userID))
+	h.timers.expire()
+	got := h.posts()
+	if len(got) != 2 {
+		t.Fatalf("want leave and ban, got %s", dump(got))
+	}
+	byHeading := map[string]*discordgo.MessageEmbed{}
+	for _, e := range got {
+		byHeading[heading(e)] = e
+	}
+	if byHeading["Member Left"] == nil || byHeading["Member Banned"] == nil {
+		t.Fatalf("want leave and ban, got %s", dump(got))
+	}
+	left, banned := byHeading["Member Left"], byHeading["Member Banned"]
+	if left.Description != "<@"+userID+"> noura" || banned.Description != "<@"+userID+"> noura was banned by <@"+modID+">" {
+		t.Fatalf("got %s", dump(got))
+	}
+}
+
+func TestKickThenBanLogsBoth(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(leave())
+	h.gw.Send(entry(discordgo.AuditLogActionMemberKick, modID, userID))
+	h.check(h.post(), "Member Kicked", "<@"+userID+"> noura was kicked by <@"+modID+">", colorRed, userID)
+
+	h.gw.Advance(3 * time.Second)
+	h.gw.Send(banAdd())
+	h.gw.Send(entry(discordgo.AuditLogActionMemberBanAdd, modID, userID))
+	h.timers.expire()
+	h.check(h.post(), "Member Banned", "<@"+userID+"> noura was banned by <@"+modID+">", colorRed, userID)
+}
+
+func TestLeaveWithoutABanEventIsLogged(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(leave())
+	h.timers.expire()
+	h.check(h.post(), "Member Left", "<@"+userID+"> noura", colorRed, userID)
+}
+
+func TestLeaveAndKickStayWhenTheMemberWasNotBanned(t *testing.T) {
+	h := newHarness(t)
+	h.gw.Send(leave())
+	h.timers.expire()
+	h.check(h.post(), "Member Left", "<@"+userID+"> noura", colorRed, userID)
+
+	h.gw.Send(leave())
+	h.gw.Send(entry(discordgo.AuditLogActionMemberKick, modID, userID))
+	h.check(h.post(), "Member Kicked", "<@"+userID+"> noura was kicked by <@"+modID+">", colorRed, userID)
+}
+
 // An entry for taking a role away says nothing about the same role being given.
 func TestExecutorIsMatchedByAddOrRemove(t *testing.T) {
 	h := newHarness(t)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -44,20 +46,36 @@ func (m *module) memberAdd(_ context.Context, e *discordgo.GuildMemberAdd) {
 	m.send(e.GuildID, m.everyLog(e.GuildID), m.memberEmbed("Member Joined", u, colorGreen, description))
 }
 
+// banPair is how close a ban and a remove must be to count as one action.
+// A leave or kick seconds earlier is a different event and is still logged.
+const banPair = time.Second
+
 // A kick and a voluntary leave are the same event; only the audit log differs.
+// A ban also removes the member, and that leave must not be posted beside it.
 func (m *module) memberRemove(_ context.Context, e *discordgo.GuildMemberRemove) {
 	if m.guilds[e.GuildID] == nil {
 		return
 	}
 	guildID, u := e.GuildID, m.userOf(e.User)
+	if m.pairedBan(guildID, u.ID) {
+		return
+	}
 	embed := m.memberEmbed("Member Left", u, colorRed, who(u))
+	m.noteRemove(guildID, u.ID)
 	m.audits.await(auditKey{guildID, discordgo.AuditLogActionMemberKick, u.ID}, &waiter{
 		done: func(entry *discordgo.AuditLogEntry) {
 			if entry != nil {
+				m.dropRemove(guildID, u.ID)
 				embed.Author.Name = "Member Kicked"
 				embed.Description += " was kicked" + by(entry)
 				addReason(embed, entry)
+				m.send(guildID, m.everyLog(guildID), embed)
+				return
 			}
+			if m.takeDroppedRemove(guildID, u.ID) {
+				return
+			}
+			m.dropRemove(guildID, u.ID)
 			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
@@ -68,6 +86,9 @@ func (m *module) ban(guildID string, user *discordgo.User, action discordgo.Audi
 		return
 	}
 	u := m.userOf(user)
+	if action == discordgo.AuditLogActionMemberBanAdd {
+		m.markBanned(guildID, u.ID)
+	}
 	embed := m.memberEmbed(heading, u, color, who(u)+" "+verb)
 	m.audits.await(auditKey{guildID, action, u.ID}, &waiter{
 		done: func(entry *discordgo.AuditLogEntry) {
@@ -76,6 +97,80 @@ func (m *module) ban(guildID string, user *discordgo.User, action discordgo.Audi
 			m.send(guildID, m.everyLog(guildID), embed)
 		},
 	})
+}
+
+type banKey struct{ guildID, userID string }
+
+type pendingRemove struct {
+	at   time.Time
+	drop bool
+}
+
+// recentBans pairs a ban with the remove that belongs to it. Events further
+// apart are logged separately: a doubled entry is better than a lost one.
+type recentBans struct {
+	mu      sync.Mutex
+	banned  map[banKey]time.Time
+	removed map[banKey]pendingRemove
+}
+
+func (m *module) markBanned(guildID, userID string) {
+	key := banKey{guildID, userID}
+	now := m.d.Now()
+	m.bans.mu.Lock()
+	if m.bans.banned == nil {
+		m.bans.banned = map[banKey]time.Time{}
+	}
+	if m.bans.removed == nil {
+		m.bans.removed = map[banKey]pendingRemove{}
+	}
+	m.bans.banned[key] = now
+	if p, ok := m.bans.removed[key]; ok && now.Sub(p.at) <= banPair {
+		p.drop = true
+		m.bans.removed[key] = p
+	}
+	m.bans.mu.Unlock()
+	m.after(window, func() {
+		m.bans.mu.Lock()
+		if t, ok := m.bans.banned[key]; ok && t.Equal(now) {
+			delete(m.bans.banned, key)
+		}
+		m.bans.mu.Unlock()
+	})
+}
+
+func (m *module) pairedBan(guildID, userID string) bool {
+	m.bans.mu.Lock()
+	defer m.bans.mu.Unlock()
+	at, ok := m.bans.banned[banKey{guildID, userID}]
+	return ok && m.d.Now().Sub(at) <= banPair
+}
+
+func (m *module) noteRemove(guildID, userID string) {
+	m.bans.mu.Lock()
+	defer m.bans.mu.Unlock()
+	if m.bans.removed == nil {
+		m.bans.removed = map[banKey]pendingRemove{}
+	}
+	m.bans.removed[banKey{guildID, userID}] = pendingRemove{at: m.d.Now()}
+}
+
+func (m *module) dropRemove(guildID, userID string) {
+	m.bans.mu.Lock()
+	defer m.bans.mu.Unlock()
+	delete(m.bans.removed, banKey{guildID, userID})
+}
+
+func (m *module) takeDroppedRemove(guildID, userID string) bool {
+	m.bans.mu.Lock()
+	defer m.bans.mu.Unlock()
+	key := banKey{guildID, userID}
+	p, ok := m.bans.removed[key]
+	if !ok || !p.drop {
+		return false
+	}
+	delete(m.bans.removed, key)
+	return true
 }
 
 type memberState struct {

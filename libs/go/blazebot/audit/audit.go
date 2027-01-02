@@ -98,6 +98,7 @@ type module struct {
 
 	messages *keyLock
 	deleted  tombstones
+	bans     recentBans
 
 	drainTimeout time.Duration
 	// stopMu orders queueing against stopped, so every entry is either posted
