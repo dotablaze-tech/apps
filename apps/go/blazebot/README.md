@@ -121,7 +121,7 @@ touched. The bot needs Manage Roles and its own role above the tier roles.
 
 A tier whose `name` is Spark, Ember, Flame, Blaze or Inferno (any case) shows its emblem on the level-up that reaches it
 and in `/rank` while it is the member's highest tier (replacing the avatar); announcing it needs Embed Links and Attach
-Files in the level-up channel.
+Files in the level-up channel. If Discord refuses the upload with a 403, the level-up is posted without the emblem.
 
 `/rank [user]` shows level, progress, total XP and place; `/leaderboard [page]` lists ten members a page. Replies are
 visible only to the caller outside `bot_channel_ids` and the level-up channel.
