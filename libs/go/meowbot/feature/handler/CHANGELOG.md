@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.7](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.6...go-meowbot-feature-handler-1.0.7) (2027-01-02)
+
+### Dependency Updates
+
+* `go-meowbot-util` updated to version `1.0.1`
+
+### Bug Fixes
+
+* **meowbot:** ignore messages from unlisted guilds ([c2bc740](https://github.com/dotablaze-tech/apps/commit/c2bc740934617841cf1e604cb7cf8477b7e0c849))
+* **meowbot:** ignore slash commands from unlisted guilds ([9efcf71](https://github.com/dotablaze-tech/apps/commit/9efcf7199f30aef1dccec1a50640c97653fcd8f5))
+
 ## [1.0.6](https://github.com/dotablaze-tech/apps/compare/go-meowbot-feature-handler-1.0.5...go-meowbot-feature-handler-1.0.6) (2027-01-01)
 
 ### Dependency Updates
