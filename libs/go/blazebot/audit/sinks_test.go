@@ -1,8 +1,10 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -223,5 +225,102 @@ func TestCopyIsKeptUntilEveryLogHasPosted(t *testing.T) {
 	}
 	if _, ok := h.store.rows["10"]; !ok {
 		t.Fatal("copy forgotten though the staff post failed")
+	}
+}
+
+// openBoard takes the @everyone deny off the Board log and gives @everyone View
+// Channel in the server.
+func (h *harness) openBoard() {
+	h.t.Helper()
+	h.gw.Send(&discordgo.GuildRoleUpdate{GuildRole: &discordgo.GuildRole{
+		GuildID: guildID,
+		Role:    &discordgo.Role{ID: guildID, Name: "@everyone", Permissions: discordgo.PermissionViewChannel},
+	}})
+	h.setOverwrites(boardCh, []*discordgo.PermissionOverwrite{})
+}
+
+func (h *harness) setOverwrites(channelID string, o []*discordgo.PermissionOverwrite) {
+	h.t.Helper()
+	h.gw.Send(&discordgo.ChannelUpdate{Channel: &discordgo.Channel{
+		ID: channelID, GuildID: guildID, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: o,
+	}})
+}
+
+// captureLog holds what the module logs from here on.
+func (h *harness) captureLog() *bytes.Buffer {
+	out := &bytes.Buffer{}
+	h.m.d.Log = slog.New(slog.NewTextHandler(out, nil))
+	return out
+}
+
+func (h *harness) deleted(id, channel string) map[string][]*discordgo.MessageEmbed {
+	h.t.Helper()
+	h.gw.Send(&discordgo.MessageCreate{Message: h.message(id, channel, "x", user())})
+	h.remove(id, channel)
+	h.timers.expire()
+	return h.sent()
+}
+
+func TestFullLogEveryoneCanViewIsRefused(t *testing.T) {
+	h := newTwoLogs(t)
+	out := h.captureLog()
+	h.openBoard()
+
+	if got := channels(h.deleted("10", chat)); !slices.Equal(got, []string{logCh}) {
+		t.Fatalf("posted to %q", got)
+	}
+	if got := channels(h.deleted("11", secretCh)); len(got) != 0 {
+		t.Fatalf("private message posted to %q", got)
+	}
+	if _, ok := h.store.rows["11"]; !ok {
+		t.Fatal("copy forgotten though no log got it")
+	}
+	if n := strings.Count(out.String(), "level=ERROR"); n != 1 {
+		t.Fatalf("want one error, got %d: %s", n, out)
+	}
+
+	h.setOverwrites(boardCh, hidden(guildID))
+	if got := channels(h.deleted("12", chat)); !slices.Equal(got, []string{logCh, boardCh}) {
+		t.Fatalf("hidden again, posted to %q", got)
+	}
+}
+
+func TestFullLogIsCheckedWhenTheGuildArrives(t *testing.T) {
+	for _, tc := range []struct {
+		name, channel string
+		everyone      int64
+		overwrites    []*discordgo.PermissionOverwrite
+		refused       bool
+	}{
+		{"open to the server", boardCh, discordgo.PermissionViewChannel, nil, true},
+		{"open by channel overwrite", boardCh, 0, []*discordgo.PermissionOverwrite{{
+			ID: guildID, Type: discordgo.PermissionOverwriteTypeRole, Allow: discordgo.PermissionViewChannel,
+		}}, true},
+		{"denied on the channel", boardCh, discordgo.PermissionViewChannel, hidden(guildID), false},
+		{"never granted", boardCh, 0, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTwoLogs(t)
+			out := h.captureLog()
+			h.gw.Send(&discordgo.GuildCreate{Guild: &discordgo.Guild{
+				ID:    guildID,
+				Roles: []*discordgo.Role{{ID: guildID, Permissions: tc.everyone}},
+				Channels: []*discordgo.Channel{
+					{ID: tc.channel, Type: discordgo.ChannelTypeGuildText, PermissionOverwrites: tc.overwrites},
+				},
+			}})
+			if got := strings.Contains(out.String(), "level=ERROR"); got != tc.refused {
+				t.Fatalf("refused %v, want %v: %s", got, tc.refused, out)
+			}
+		})
+	}
+}
+
+// A mistyped id, or one from another server, cannot be shown to be private.
+func TestFullLogOutsideTheGuildIsRefused(t *testing.T) {
+	h := newHarnessWith(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"audit":{
+		"outputs":[{"channel_id":"900"},{"channel_id":"404","scope":"all"}]}}}}`})
+	if got := channels(h.deleted("10", chat)); !slices.Equal(got, []string{logCh}) {
+		t.Fatalf("posted to %q", got)
 	}
 }

@@ -289,6 +289,9 @@ Two logs split who reads what:
 
 The bot needs View Audit Log in the server, and View Channel, Send Messages and Embed Links in each log channel.
 
+- The bot posts nothing to an `all` log whose channel @everyone can view (or is not in the server). It logs one error
+  when the guild loads or at the first post, and uses the channel again once it is hidden. Entries refused meanwhile
+  are not posted later. Other logs carry on.
 - Messages are copied to `message_cache` as they arrive, bot messages included, so that an edit or delete can show what
   was said. Log channels and blazebot's own messages are never copied or logged.
 - A channel is private when it is a private thread, when @everyone is denied View Channel (including by a synced
