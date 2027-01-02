@@ -49,10 +49,12 @@ type settings struct {
 // sink is one log channel. Each has its own queue, so a slow or failing
 // channel cannot hold up another.
 type sink struct {
-	channelID string
+	guildID, channelID string
 	// all also shows private channels.
 	all   bool
 	queue chan logEntry
+	// refused marks a full log already reported as unsafe.
+	refused atomic.Bool
 }
 
 type guild struct {
@@ -144,6 +146,9 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 		if cfg.RetentionDays <= 0 {
 			cfg.RetentionDays = defaultRetention
 		}
+		for _, s := range sinks {
+			s.guildID = id
+		}
 		m.guilds[id] = &guild{settings: cfg, sinks: sinks}
 	}
 	if m.store == nil && d.DB != nil {
@@ -157,6 +162,15 @@ func (m *module) Init(r *bot.Router, d bot.Deps) error {
 	m.registerMembers(r)
 	m.registerRoles(r)
 	m.registerMessages(r)
+	// Reports an unsafe full log at start rather than at its first post.
+	bot.On(r, func(_ context.Context, e *discordgo.GuildCreate) {
+		if e.Guild == nil || e.Unavailable || m.guilds[e.ID] == nil {
+			return
+		}
+		for _, s := range m.guilds[e.ID].sinks {
+			m.usable(s)
+		}
+	})
 	bot.On(r, func(_ context.Context, e *discordgo.GuildAuditLogEntryCreate) {
 		if m.guilds[e.GuildID] != nil && e.AuditLogEntry != nil && e.ActionType != nil {
 			m.audits.observe(e.GuildID, e.AuditLogEntry)
@@ -244,18 +258,24 @@ func (m *module) panicked(where string, v any) {
 
 // deliver posts one entry. A panic leaves its fanout unfinished, which keeps
 // the cached copies.
-func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
+func (m *module) deliver(ctx context.Context, s *sink, e logEntry) {
 	defer func() {
 		if v := recover(); v != nil {
 			m.panicked("sender", v)
 		}
 	}()
+	if !m.usable(s) {
+		if e.forget != nil {
+			e.forget.done(false)
+		}
+		return
+	}
 	postCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	// The client writes Type on the embed it posts, and one embed is fanned out
 	// to several logs, so each post gets its own copy.
 	embed := *e.embed
-	_, err := m.d.Discord.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+	_, err := m.d.Discord.ChannelMessageSendComplex(s.channelID, &discordgo.MessageSend{
 		Embeds:          []*discordgo.MessageEmbed{&embed},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}, discordgo.WithContext(postCtx))
@@ -264,7 +284,7 @@ func (m *module) deliver(ctx context.Context, channelID string, e logEntry) {
 		if ctx.Err() != nil {
 			m.dropped.Add(1)
 		}
-		m.d.Log.Error("post log entry", "channel", channelID, "error", err)
+		m.d.Log.Error("post log entry", "channel", s.channelID, "error", err)
 		if e.forget != nil {
 			e.forget.done(false)
 		}
@@ -288,7 +308,7 @@ func (m *module) drainSink(ctx context.Context, s *sink) {
 	for ctx.Err() == nil {
 		select {
 		case e := <-s.queue:
-			m.deliver(ctx, s.channelID, e)
+			m.deliver(ctx, s, e)
 		default:
 			return
 		}
@@ -313,7 +333,7 @@ func (m *module) Run(ctx context.Context) error {
 				for {
 					select {
 					case e := <-s.queue:
-						m.deliver(sendCtx, s.channelID, e)
+						m.deliver(sendCtx, s, e)
 					case <-stop:
 						m.drainSink(sendCtx, s)
 						return
