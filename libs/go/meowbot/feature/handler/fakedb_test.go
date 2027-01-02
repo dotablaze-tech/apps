@@ -184,14 +184,15 @@ func setupHandlerTest(t *testing.T) (*fakeDB, *discordgo.Session, func() []strin
 	t.Helper()
 
 	fake := &fakeDB{streaks: map[string]streakRow{}}
-	prevDB, prevProd := db.DB, util.Cfg.IsProd
+	prevDB, prevProd, prevGuilds := db.DB, util.Cfg.IsProd, util.Cfg.Whitelist.Guilds
 	db.DB = sql.OpenDB(fake)
-	// Outside production with no whitelist, messages and reactions are skipped.
-	util.Cfg.IsProd = false
+	// Existing command tests expect every guild to be served; whitelist cases
+	// set mode and the list themselves.
+	util.Cfg.IsProd = true
 	util.InitEmojis()
 	t.Cleanup(func() {
 		_ = db.DB.Close()
-		db.DB, util.Cfg.IsProd = prevDB, prevProd
+		db.DB, util.Cfg.IsProd, util.Cfg.Whitelist.Guilds = prevDB, prevProd, prevGuilds
 	})
 
 	var mu sync.Mutex

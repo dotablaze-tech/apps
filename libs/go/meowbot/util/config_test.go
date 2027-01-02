@@ -73,4 +73,10 @@ func TestIsAllowedGuild(t *testing.T) {
 	if !cfg.IsAllowedGuild("anything") {
 		t.Error("Expected IsAllowedGuild to return true in prod mode")
 	}
+
+	cfg.IsProd = false
+	cfg.Whitelist.Guilds = nil
+	if cfg.IsAllowedGuild("111") {
+		t.Error("Expected an empty whitelist to allow no guild outside production")
+	}
 }
