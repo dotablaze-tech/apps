@@ -1,4 +1,4 @@
-// Stand-ins for the parts of Streamer.bot that ClipShoutout.cs uses.
+// Stand-ins for the parts of Streamer.bot that ClipShoutout.cs and ClipReel.cs use.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +26,7 @@ public class UserInfo
 
 public class FakeCph
 {
-    public static readonly DateTime Now = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    public static readonly DateTime Now = DateTime.UtcNow;
     public List<Twitch.Common.Models.Api.ClipData> Clips = new List<Twitch.Common.Models.Api.ClipData>();
     public Dictionary<string, object> Args = new Dictionary<string, object>();
     public Dictionary<string, object> Globals = new Dictionary<string, object>();
@@ -50,6 +50,10 @@ public class FakeCph
         Page(Clips.Where(c => Now - c.CreatedAt <= age), count);
     public List<Twitch.Common.Models.Api.ClipData> GetClipsForUserById(string id, int count, bool? isFeatured = true) =>
         Page(Clips, count);
+    public List<Twitch.Common.Models.Api.ClipData> GetClipsForUser(string login, TimeSpan age, int count, bool? isFeatured = true) =>
+        GetClipsForUserById(login, age, count, isFeatured);
+    public List<Twitch.Common.Models.Api.ClipData> GetClipsForUser(string login, int count, bool? isFeatured = true) =>
+        GetClipsForUserById(login, count, isFeatured);
     List<Twitch.Common.Models.Api.ClipData> Page(IEnumerable<Twitch.Common.Models.Api.ClipData> clips, int count)
     {
         if (ClipsFail) throw new Exception("Twitch is down");
@@ -92,4 +96,12 @@ public partial class CPHInline
 
     public FakeCph CPH = new FakeCph();
     public Dictionary<string, object> args => CPH.Args;
+}
+
+namespace Reel
+{
+    public partial class CPHInline
+    {
+        public FakeCph CPH = new FakeCph();
+    }
 }

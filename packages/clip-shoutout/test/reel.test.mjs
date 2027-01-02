@@ -242,3 +242,64 @@ test('works without usable storage', async () => {
   await page.advance(800);
   assert.notEqual(page.iframe(page.reel), null);
 });
+
+const lastFetch = (page) =>
+  page.socket().sent.findLast((m) => m.request === 'DoAction').args;
+
+test('plays the list in the order it was sent', async () => {
+  const page = await ready();
+  await answerReel(page, [clip('c'), clip('a'), clip('b')]);
+  assert.deepEqual(
+    [await turn(page), await turn(page), await turn(page)],
+    ['c', 'a', 'b'],
+  );
+});
+
+test('tells the next break which clips were shown, latest last', async () => {
+  const store = new Map();
+  let page = await boot('?mode=reel', { store });
+  await page.open();
+  assert.equal(lastFetch(page).played, '');
+  await answerReel(page, [clip('a'), clip('b'), clip('a'), clip('c')]);
+  for (let i = 0; i < 3; i++) await turn(page);
+  page = await boot('?mode=reel', { store, at: 60_000 });
+  await page.open();
+  const { played } = lastFetch(page);
+  assert.match(played, /^b,a/);
+  assert.equal(played.split(',').length, new Set(played.split(',')).size);
+});
+
+test('a clip cut off while loading does not count as shown', async () => {
+  const store = new Map();
+  const page = await boot('?mode=reel', { store });
+  await page.open();
+  await answerReel(page, clips);
+  await page.advance(800);
+  await page.broadcast(shoutout('friend'));
+  await page.advance(100);
+  assert.equal(store.has('dz.clip.reel-played'), false);
+});
+
+test('remembers 300 clips at most', async () => {
+  const many = Array.from({ length: 300 }, (_, i) => `old${i}`);
+  const store = new Map([['dz.clip.reel-played', many.join(',')]]);
+  const page = await boot('?mode=reel', { store });
+  await page.open();
+  await answerReel(page, clips);
+  await turn(page);
+  const kept = store.get('dz.clip.reel-played').split(',');
+  assert.equal(kept.length, 300);
+  assert.equal(kept[0], 'old1');
+});
+
+test('clips run at OBS startup count as shown only once the source is', async () => {
+  const store = new Map();
+  const page = await boot('?mode=reel', { store, navigation: 'navigate' });
+  await page.open();
+  await answerReel(page, clips);
+  await turn(page);
+  assert.equal(store.has('dz.clip.reel-played'), false);
+  await page.obsVisible(true);
+  await turn(page);
+  assert.equal(store.has('dz.clip.reel-played'), true);
+});

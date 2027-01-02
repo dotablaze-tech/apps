@@ -56,7 +56,11 @@ class Element {
 }
 
 // A page reload is a second boot with the same `store` and a later `at`.
-export async function boot(search = '', { store = new Map(), at = 0 } = {}) {
+// OBS first loads it at startup (`navigation: 'navigate'`), usually off screen.
+export async function boot(
+  search = '',
+  { store = new Map(), at = 0, navigation = 'reload' } = {},
+) {
   let now = at;
   let nextTimer = 1;
   const timers = new Map();
@@ -99,6 +103,7 @@ export async function boot(search = '', { store = new Map(), at = 0 } = {}) {
       addEventListener: (t, f) => (windowListeners[t] ??= []).push(f),
     },
     WebSocket: Socket,
+    performance: { getEntriesByType: () => [{ type: navigation }] },
     localStorage: {
       getItem: (k) => store.get(k) ?? null,
       setItem: (k, v) => store.set(k, String(v)),

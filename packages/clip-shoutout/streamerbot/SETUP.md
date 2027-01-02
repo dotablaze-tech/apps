@@ -63,9 +63,10 @@ command (or command cooldown) exists.
 - **Clip Shoutout - Stop**, on `!stop` from a mod or the broadcaster: broadcasts
   `{"kind":"dz.clip","type":"stop"}`. The overlay hides the clip and drops the queue.
 - **Clip Reel - Fetch**: the reel overlay sends `DoAction` with
-  `{channel, count, requestId}`; this answers with
+  `{channel, count, played, requestId}`, where `played` lists the clips shown before, oldest
+  first and comma-separated; this answers with
   `{"kind":"dz.clip","type":"reel","channel":..,"requestId":..,"clips":[..]}`
-  (top clips plus the last 60 days, de-duplicated, at least 5 s long).
+  in playing order (see "How the BRB reel is ordered" in ../README.md).
 
 All broadcasts use `CPH.WebsocketBroadcastJson`, which reaches WebSocket clients
 subscribed to `General.Custom`.

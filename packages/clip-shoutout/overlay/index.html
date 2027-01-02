@@ -303,6 +303,8 @@
         const SLIDE_MS = 800;
         const NO_CLIP_CARD_MS = 9000;
         const PAUSE_KEY = 'dz.clip.reel-pause';
+        const PLAYED_KEY = 'dz.clip.reel-played';
+        const PLAYED_KEPT = 300;
         const MAX_STORED_PAUSE_MS = 5 * 60 * 1000;
         const FRAME = (q.get('frame') || '880,245,900,506')
           .split(',')
@@ -388,8 +390,13 @@
         // visibility check and Twitch pauses the clip, so modes stop and later start a fresh clip.
         let obsVisible = true,
           onObsShow = [];
+        // OBS loads the page once at startup, mostly off screen and with no event to say so, then
+        // reloads it each time its scene goes on air. Only what ran after that was surely seen.
+        let onScreen =
+          performance.getEntriesByType('navigation')[0]?.type === 'reload';
         window.addEventListener('obsSourceVisibleChanged', (e) => {
           obsVisible = !!(e.detail && e.detail.visible);
+          if (obsVisible) onScreen = true;
           handlers.forEach((h) =>
             h({ kind: 'dz.clip', type: obsVisible ? '_shown' : '_hidden' }),
           );
@@ -577,13 +584,22 @@
                 pausedUntil = until;
             } catch {}
           }
-          const shuffle = (a) => {
-            for (let i = a.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [a[i], a[j]] = [a[j], a[i]];
-            }
-            return a;
-          };
+          // Every break starts a new page, so without this each one could open on the same clips.
+          let played = [];
+          try {
+            played = (localStorage.getItem(PLAYED_KEY) || '')
+              .split(',')
+              .filter(Boolean);
+          } catch {}
+          function remember(id) {
+            played = played
+              .filter((p) => p !== id)
+              .concat(id)
+              .slice(-PLAYED_KEPT);
+            try {
+              localStorage.setItem(PLAYED_KEY, played.join(','));
+            } catch {}
+          }
           const blank = () => {
             unembed(slot);
             box.classList.add('hide');
@@ -595,7 +611,12 @@
               request: 'DoAction',
               id: reqId,
               action: { name: REEL_ACTION },
-              args: { channel: CHANNEL, count: REEL_COUNT, requestId: reqId },
+              args: {
+                channel: CHANNEL,
+                count: REEL_COUNT,
+                played: played.join(','),
+                requestId: reqId,
+              },
             });
             return new Promise((res) => {
               pending = res;
@@ -622,7 +643,7 @@
               if (idx >= clips.length) {
                 const list = await request();
                 if (list && list.length) {
-                  clips = shuffle(list.slice());
+                  clips = list.slice();
                   idx = 0;
                 } else if (!clips.length) {
                   blank();
@@ -642,6 +663,7 @@
               cap.textContent = c.title || '';
               status(`clip ${idx}/${clips.length} ${c.id}`);
               await embed(slot, c, ctl.signal);
+              if (onScreen && !ctl.signal.aborted) remember(c.id);
               await wait(clipMs(c), ctl.signal);
             }
           }
