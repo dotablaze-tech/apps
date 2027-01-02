@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.18](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.17...meowbot-1.0.18) (2027-01-02)
+
+### Dependency Updates
+
+* `go-meowbot-feature-handler` updated to version `1.0.7`
+* `go-meowbot-util` updated to version `1.0.1`
+
 ## [1.0.17](https://github.com/dotablaze-tech/apps/compare/meowbot-1.0.16...meowbot-1.0.17) (2027-01-01)
 
 ### Dependency Updates
