@@ -197,3 +197,71 @@ func TestBotsAndOtherChannelsAreIgnored(t *testing.T) {
 		})
 	}
 }
+
+func TestMessageHonorsGuildWhitelist(t *testing.T) {
+	before := streakRow{count: 2, lastUserID: "bo", highScore: 9, highUserID: "bo"}
+	send := func(sess *discordgo.Session, guildID string) {
+		MessageHandler(context.Background())(sess, &discordgo.MessageCreate{Message: &discordgo.Message{
+			ID:        "m",
+			GuildID:   guildID,
+			ChannelID: testChannel,
+			Content:   "meow",
+			Author:    &discordgo.User{ID: "ada", Username: "ada"},
+		}})
+	}
+
+	t.Run("non-production unlisted guild is silent", func(t *testing.T) {
+		fake, sess, _ := setupHandlerTest(t)
+		replies := captureReplies(sess, http.StatusOK)
+		listed, guildID := newGuildID(), newGuildID()
+		withGuildAccess(t, false, []string{listed})
+		fake.setStreak(guildID, before)
+
+		send(sess, guildID)
+
+		wantReplies(t, replies(), nil)
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+		if row := fake.streak(guildID); row != before {
+			t.Fatalf("stored %+v, want %+v", row, before)
+		}
+	})
+
+	t.Run("non-production listed guild is answered", func(t *testing.T) {
+		fake, sess, _ := setupHandlerTest(t)
+		replies := captureReplies(sess, http.StatusOK)
+		guildID := newGuildID()
+		withGuildAccess(t, false, []string{guildID})
+		fake.setStreak(guildID, before)
+
+		send(sess, guildID)
+
+		wantReplies(t, replies(), []string{"say * **meow** x3!", "react 🐱"})
+	})
+
+	t.Run("production answers any guild", func(t *testing.T) {
+		fake, sess, _ := setupHandlerTest(t)
+		replies := captureReplies(sess, http.StatusOK)
+		withGuildAccess(t, true, nil)
+		guildID := newGuildID()
+		fake.setStreak(guildID, before)
+
+		send(sess, guildID)
+
+		wantReplies(t, replies(), []string{"say * **meow** x3!", "react 🐱"})
+	})
+
+	t.Run("non-production direct message stays silent", func(t *testing.T) {
+		fake, sess, _ := setupHandlerTest(t)
+		replies := captureReplies(sess, http.StatusOK)
+		withGuildAccess(t, false, []string{"listed"})
+
+		send(sess, "")
+
+		wantReplies(t, replies(), nil)
+		if len(fake.calls) != 0 {
+			t.Fatalf("database touched: %v", fake.calls)
+		}
+	})
+}
