@@ -76,8 +76,10 @@ The section names and fields above are illustrative: each module defines and dec
   any missing auto-role, up to 100 per guild load, so joins during downtime are not missed. Older members are never
   changed. After a grant, a role a moderator removes stays removed. Joins the bot was offline for get no welcome
   message.
-- A role Discord refuses for good (above the bot's role, or deleted) is logged and the grant recorded; network and
-  server errors are retried on the member's next update or the next restart.
+- A role Discord refuses with a 403 (missing permission, or above the bot's role) is logged. If the member got or held
+  none of the auto-roles, nothing is recorded and the catch-up above retries at the next start or reconnect; fix the
+  cause within the 7 days. Otherwise the grant is recorded, as it is for a deleted role, so a retry cannot put back a
+  removed role. Network and server errors are retried on the member's next update or the next restart.
 - The bot needs Manage Roles, with its own role above every auto-role.
 - Outside `MODE=production`, `/simulate-join` (Manage Server) forgets your record and runs the join again for you.
 
@@ -130,12 +132,12 @@ visible only to the caller outside `bot_channel_ids` and the level-up channel.
 and how many of them hold each tier as their highest. It leaves out the median time to Spark, which the `member_xp`
 table can't answer because it keeps only totals.
 
-| Sign                                                    | Do this                                     |
-| ------------------------------------------------------- | ------------------------------------------- |
-| Someone nears Inferno                                   | Add tiers on top                            |
-| More than 10% of monthly chatters are at Blaze or above | Add tiers on top                            |
-| New members reach Spark in under a week                 | Add a step below it; don't raise Spark      |
-| Fewer than 10% of monthly chatters hold any tier        | Add XP sources before changing tiers        |
+| Sign                                                    | Do this                                |
+| ------------------------------------------------------- | -------------------------------------- |
+| Someone nears Inferno                                   | Add tiers on top                       |
+| More than 10% of monthly chatters are at Blaze or above | Add tiers on top                       |
+| New members reach Spark in under a week                 | Add a step below it; don't raise Spark |
+| Fewer than 10% of monthly chatters hold any tier        | Add XP sources before changing tiers   |
 
 Levers, least disruptive first:
 

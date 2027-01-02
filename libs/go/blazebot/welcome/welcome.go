@@ -61,6 +61,19 @@ type module struct {
 	mu sync.Mutex
 	// attempts counts catch-up grants since each guild last loaded.
 	attempts map[string]int
+
+	// refused holds the memberships Discord refused every owed role for. Only
+	// catch-up retries them, not each nickname or role edit.
+	refused sync.Map
+}
+
+type membership struct {
+	guildID, userID string
+	joined          int64
+}
+
+func membershipOf(m discordgo.Member) membership {
+	return membership{m.GuildID, m.User.ID, m.JoinedAt.UnixNano()}
 }
 
 // Option changes how the module is built.
@@ -170,6 +183,9 @@ func (w *module) onUpdate(ctx context.Context, e *discordgo.GuildMemberUpdate) {
 			w.d.Log.Error("read member record", "guild", m.GuildID, "user", m.User.ID, "error", err)
 		}
 		if !found || r.WelcomedAt.Before(m.JoinedAt) || w.d.Now().Sub(m.JoinedAt) > CatchUpWindow {
+			return
+		}
+		if _, ok := w.refused.Load(membershipOf(m)); ok {
 			return
 		}
 	}
@@ -287,10 +303,11 @@ type grantResult struct {
 }
 
 // grant adds the auto-roles m lacks, once per membership. A transient failure
-// leaves the grant unrecorded so a later update or restart retries it. A
-// permanent one (the role is above the bot's, or gone) is recorded anyway:
-// retrying cannot succeed and would keep re-adding the other roles, undoing a
-// moderator who removed them.
+// leaves the grant unrecorded so a later update or catch-up retries it. A
+// refusal (missing permission, role above the bot's) does so only when m got or
+// held none of the auto-roles, and then catch-up alone retries it. Otherwise,
+// as when a role is gone, the grant is recorded: retrying would put back the
+// other roles, undoing a moderator who removed them.
 func (w *module) grant(ctx context.Context, cfg guildConfig, m discordgo.Member) (res grantResult) {
 	if len(cfg.AutoRoleIDs) == 0 {
 		return res
@@ -307,21 +324,33 @@ func (w *module) grant(ctx context.Context, cfg guildConfig, m discordgo.Member)
 	}
 	missing, had := missingRoles(cfg, m)
 	res.had = had
-	retry := false
+	retry, refused := false, false
 	for _, role := range missing {
 		if err := w.d.Discord.GuildMemberRoleAdd(m.GuildID, m.User.ID, role, discordgo.WithContext(ctx)); err != nil {
 			log.Error("add auto-role", "role", role, "error", err)
 			res.failed = append(res.failed, role)
+			refused = refused || forbidden(err)
 			retry = retry || !permanent(err)
 			continue
 		}
 		log.Info("added auto-role", "role", role)
 		res.added = append(res.added, role)
 	}
+	if refused && len(res.added)+len(res.had) == 0 {
+		w.refused.Store(membershipOf(m), struct{}{})
+		retry = true
+	}
 	if !retry {
 		w.markGranted(ctx, m)
 	}
 	return res
+}
+
+// forbidden reports a refusal that someone can lift by fixing the bot's
+// permissions or role position.
+func forbidden(err error) bool {
+	var rest *discordgo.RESTError
+	return errors.As(err, &rest) && rest.Response != nil && rest.Response.StatusCode == 403
 }
 
 // permanent reports whether Discord refused for a reason a retry cannot fix.

@@ -522,21 +522,52 @@ func TestCatchUpSkipsLongStandingMembers(t *testing.T) {
 	wantGrants(t, f, "7:20", "7:21")
 }
 
-// A role Discord will never let the bot add must not keep the grant open, or
-// every later update would re-add the other roles a moderator removed.
+func refuse(status int) map[string]error {
+	return map[string]error{"GuildMemberRoleAdd": &discordgo.RESTError{
+		Response: &http.Response{StatusCode: status},
+	}}
+}
+
+// A role that is gone must not keep the grant open, or a restart would re-add
+// the other roles a moderator removed.
 func TestPermanentRoleFailureIsRecorded(t *testing.T) {
 	f := setup(t, bottest.Options{})
-	f.Discord.Errs = map[string]error{"GuildMemberRoleAdd": &discordgo.RESTError{
-		Response: &http.Response{StatusCode: http.StatusForbidden},
-	}}
+	f.Discord.Errs = refuse(http.StatusNotFound)
 	m := f.member("5")
 	f.join(m)
 	f.Discord.Errs = nil
 	f.Discord.Reset()
 
 	f.update(f.member("5"))
-	if got := f.grants(); len(got) != 0 {
-		t.Fatalf("update re-tried a permanently refused grant: %v", got)
+	f.Send(guildCreate(f.member("5")))
+	wantGrants(t, f)
+}
+
+// A missing permission or a role above the bot's is put right by hand, so the
+// member is still owed the roles.
+func TestForbiddenGrantIsRetriedByCatchUp(t *testing.T) {
+	f := setup(t, bottest.Options{})
+	f.Discord.Errs = refuse(http.StatusForbidden)
+	m := f.member("5")
+	f.join(m)
+	if r, _, _ := f.store.Get(context.Background(), "1", "5"); !r.RolesGrantedAt.IsZero() {
+		t.Fatalf("roles_granted_at %v", r.RolesGrantedAt)
+	}
+	f.Discord.Errs = nil
+	f.Discord.Reset()
+
+	// Nickname and role edits must not retry: one of them may be a moderator
+	// removing a role that did go through.
+	f.update(f.member("5"))
+	wantGrants(t, f)
+
+	f.Send(guildCreate(f.member("5")))
+	wantGrants(t, f, "5:20", "5:21")
+	if r, _, _ := f.store.Get(context.Background(), "1", "5"); r.RolesGrantedAt.IsZero() {
+		t.Fatal("grant not recorded after the retry")
+	}
+	if len(f.posts()) != 0 {
+		t.Fatalf("welcomed again: %+v", f.posts())
 	}
 }
 
@@ -667,4 +698,54 @@ func TestUpdateDoesNotGrantMembersWelcomedBeforeAutoRoles(t *testing.T) {
 	m.JoinedAt = joined
 	f.update(m)
 	wantGrants(t, f)
+}
+
+// refusesRole is a guild where one role is above the bot's.
+type refusesRole struct {
+	bot.Discord
+	role string
+}
+
+func (d refusesRole) GuildMemberRoleAdd(guildID, userID, roleID string, o ...discordgo.RequestOption) error {
+	err := d.Discord.GuildMemberRoleAdd(guildID, userID, roleID, o...)
+	if roleID == d.role {
+		return &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}}
+	}
+	return err
+}
+
+type withRefusedRole struct {
+	bot.Module
+	role string
+}
+
+func (m withRefusedRole) Init(r *bot.Router, d bot.Deps) error {
+	d.Discord = refusesRole{d.Discord, m.role}
+	return m.Module.Init(r, d)
+}
+
+// Retrying the refused role would also put back the one that went through.
+func TestPartlyRefusedGrantDoesNotRestoreARemovedRole(t *testing.T) {
+	store := newMemStore()
+	gw := bottest.NewGatewayWith(t, bottest.Options{GuildsJSON: guilds},
+		withRefusedRole{welcome.New(welcome.WithStore(store)), "21"})
+	f := fixture{Gateway: gw, t: t, store: store}
+	f.join(f.member("5"))
+	wantGrants(t, f, "5:20", "5:21")
+	f.Discord.Reset()
+
+	// A moderator has since taken role 20 away.
+	f.Send(guildCreate(f.member("5")))
+	wantGrants(t, f)
+}
+
+func TestRefusedOnlyRoleIsRetried(t *testing.T) {
+	f := setup(t, bottest.Options{GuildsJSON: `{"guilds":{"1":{"welcome":{"auto_role_ids":["20"]}}}}`})
+	f.Discord.Errs = refuse(http.StatusForbidden)
+	f.join(f.member("5"))
+	f.Discord.Errs = nil
+	f.Discord.Reset()
+
+	f.Send(guildCreate(f.member("5")))
+	wantGrants(t, f, "5:20")
 }
