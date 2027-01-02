@@ -27,6 +27,7 @@ import (
 	"libs/go/blazebot/levels"
 	"libs/go/blazebot/live"
 	"libs/go/blazebot/ping"
+	"libs/go/blazebot/preflight"
 	"libs/go/blazebot/promo"
 	"libs/go/blazebot/store"
 	"libs/go/blazebot/twitch"
@@ -37,6 +38,8 @@ import (
 func modules() []bot.Module {
 	return []bot.Module{
 		ping.New(),
+		// Ahead of the features, so its report precedes their errors.
+		preflight.New(),
 		welcome.New(),
 		levels.New(),
 		twitch.New(),

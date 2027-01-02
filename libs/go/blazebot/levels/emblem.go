@@ -23,3 +23,9 @@ func emblem(name string) (file *discordgo.File, url string, ok bool) {
 	return &discordgo.File{Name: filename, ContentType: "image/png", Reader: bytes.NewReader(data)},
 		"attachment://" + filename, true
 }
+
+// HasEmblem reports whether announcing the tier called name uploads an image.
+func HasEmblem(name string) bool {
+	_, _, ok := emblem(name)
+	return ok
+}

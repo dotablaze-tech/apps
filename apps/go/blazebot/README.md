@@ -314,6 +314,13 @@ The bot needs View Audit Log in the server, and View Channel, Send Messages and 
   order and carry no version.
 - On shutdown, waiting posts go out without an executor, within 5 seconds; any left over are counted in the log.
 
+## Permission check
+
+When a guild first loads after a start, the bot logs one `missing Discord permissions` warning listing what the
+switched-on features lack there: channel permissions, Manage Roles, roles not below the bot's highest role, View Audit
+Log, and a ping role it cannot mention. With nothing missing it logs `Discord permissions are complete`. It only reads,
+never stops the bot, and does not check again until the next start.
+
 ## Running locally
 
 ```bash
